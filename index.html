@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
-<title>تكاثر المستطيل 3D — تصادم وصوت متطابق</title>
+<title>تكاثر المستطيل 3D — بدون تصغير وصوت الجدار فقط</title>
 <style>
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070c14;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
   #hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;z-index:20;pointer-events:none}
@@ -43,7 +43,7 @@
 
 <div class="screen show" id="startScreen">
   <h1>تكاثر المستطيل 3D</h1>
-  <p>ينتهي المستوى عند وصول عدد القطع إلى 8000، مع انقسام عند التصادم بالقطع أو الجدار وصوت متطابق.</p>
+  <p>القطع تتكاثر بنفس الحجم بدون تصغير حتى 8000 قطعة، والصوت يشتغل عند الخبط في الجدار فقط.</p>
   <button class="primaryBtn" onclick="startGame()">ابدأ اللعب</button>
 </div>
 
@@ -72,9 +72,7 @@ const LEVELS = [
 
 const ARENA_HALF_W = 11.2;
 const ARENA_HALF_D = 15.8;
-const INITIAL_RADIUS = 1.05;
-const SHRINK_FACTOR = 0.78;
-const MIN_RADIUS = 0.28;
+const PIECE_RADIUS = 1.05; // حجم ثابت بدون تصغير
 const TARGET_PIECES = 8000;
 const SOFT_CAP_PER_FRAME_SPAWN = 220;
 const PALETTE = [0x38bdf8, 0x4ade80, 0xfacc15, 0xfb7185, 0xc084fc, 0x2dd4bf, 0xf97316];
@@ -84,7 +82,7 @@ const SAMPLE_POINTS = (() => {
   const step = 0.85;
   for (let x = -ARENA_HALF_W + 0.4; x <= ARENA_HALF_W - 0.4; x += step) {
     for (let z = -ARENA_HALF_D + 0.4; z <= ARENA_HALF_D - 0.4; z += step) {
-      pts.push({ x, z, covered: false });
+      pts.push({ x, z });
     }
   }
   return pts;
@@ -249,7 +247,8 @@ function ensureAudio() {
   if (audioCtx.state === 'suspended') audioCtx.resume();
 }
 
-function playSplitSound(pieceCount, isBallSplit = false) {
+// صوت الخبط في الجدار فقط
+function playWallSound(pieceCount) {
   if (muted) return;
   try {
     ensureAudio();
@@ -260,9 +259,8 @@ function playSplitSound(pieceCount, isBallSplit = false) {
 
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
-    o.type = isBallSplit ? 'triangle' : 'sine';
-    const base = isBallSplit ? 300 : 240;
-    const freq = Math.min(1100, base + (pieceCount % 260) * 1.9);
+    o.type = 'sine';
+    const freq = Math.min(1100, 240 + (pieceCount % 260) * 1.9);
     o.frequency.setValueAtTime(freq, t);
     o.frequency.exponentialRampToValueAtTime(freq * 1.35, t + 0.04);
     g.gain.setValueAtTime(0.05, t);
@@ -274,15 +272,15 @@ function playSplitSound(pieceCount, isBallSplit = false) {
   } catch (_) {}
 }
 
-function spawnPiece(x, z, vx, vz, r, color, cd = 0.25) {
+function spawnPiece(x, z, vx, vz, color, cd = 0.25) {
   if (pieces.length >= TARGET_PIECES) return;
-  const safeR = Math.max(MIN_RADIUS, r);
-  const clampedX = THREE.MathUtils.clamp(x, -ARENA_HALF_W + safeR, ARENA_HALF_W - safeR);
-  const clampedZ = THREE.MathUtils.clamp(z, -ARENA_HALF_D + safeR, ARENA_HALF_D - safeR);
+  const r = PIECE_RADIUS;
+  const clampedX = THREE.MathUtils.clamp(x, -ARENA_HALF_W + r, ARENA_HALF_W - r);
+  const clampedZ = THREE.MathUtils.clamp(z, -ARENA_HALF_D + r, ARENA_HALF_D - r);
   const idx = pieces.length;
   pieces.push({
     x: clampedX, z: clampedZ, vx, vz,
-    r: safeR, cd, color, rotY: 0, spin: (Math.random() - 0.5) * 2.2
+    r, cd, color, rotY: 0, spin: (Math.random() - 0.5) * 2.2
   });
   if (instancedMesh && idx < instanceCapacity) {
     tmpColor.setHex(color);
@@ -311,7 +309,7 @@ function loadLevel(idx) {
   pieces = [];
   rebuildInstancedMesh(2048);
   elapsedSec = 0; coverageTimer = 0; nextAudioTime = 0;
-  spawnPiece(0, 0, 0, 0, INITIAL_RADIUS, cfg.color, 0);
+  spawnPiece(0, 0, 0, 0, cfg.color, 0);
   syncInstances();
   state = 'aim';
   aimLine.visible = false;
@@ -342,8 +340,8 @@ renderer.domElement.addEventListener('pointermove', e => {
   if (len > 12) {
     const reach = Math.min(7, len / 18);
     const pos = aimGeom.attributes.position;
-    pos.setXYZ(0, 0, INITIAL_RADIUS + 0.1, 0);
-    pos.setXYZ(1, (dx / len) * reach, INITIAL_RADIUS + 0.1, (dz / len) * reach);
+    pos.setXYZ(0, 0, PIECE_RADIUS + 0.1, 0);
+    pos.setXYZ(1, (dx / len) * reach, PIECE_RADIUS + 0.1, (dz / len) * reach);
     pos.needsUpdate = true; aimLine.visible = true;
   }
 });
@@ -396,18 +394,15 @@ function resolveCollisions(toSpawn) {
               b.vx += imp * nx; b.vz += imp * nz;
 
               if (a.cd <= 0 && b.cd <= 0 && (pieces.length + toSpawn.length) < TARGET_PIECES && toSpawn.length < SOFT_CAP_PER_FRAME_SPAWN) {
-                a.r = Math.max(MIN_RADIUS, a.r * SHRINK_FACTOR);
-                b.r = Math.max(MIN_RADIUS, b.r * SHRINK_FACTOR);
                 a.cd = 0.25; b.cd = 0.25;
                 const spd = Math.max(6.2, Math.min(12.5, Math.hypot(a.vx, a.vz)));
                 const ang = Math.atan2(nz, nx) + (Math.random() > 0.5 ? 1.2 : -1.2);
                 const col = PALETTE[(pieces.length + toSpawn.length) % PALETTE.length];
                 toSpawn.push({
-                  x: (a.x + b.x) * 0.5 + Math.cos(ang) * a.r,
-                  z: (a.z + b.z) * 0.5 + Math.sin(ang) * a.r,
-                  vx: Math.cos(ang) * spd, vz: Math.sin(ang) * spd, r: a.r, color: col
+                  x: (a.x + b.x) * 0.5 + Math.cos(ang) * PIECE_RADIUS,
+                  z: (a.z + b.z) * 0.5 + Math.sin(ang) * PIECE_RADIUS,
+                  vx: Math.cos(ang) * spd, vz: Math.sin(ang) * spd, color: col
                 });
-                playSplitSound(pieces.length + toSpawn.length, true);
               }
             }
           }
@@ -461,18 +456,17 @@ function animate(now) {
           p.vx -= 2 * dot * nx;
           p.vz -= 2 * dot * nz;
         }
+        playWallSound(pieces.length + toSpawn.length);
         if (p.cd <= 0 && (pieces.length + toSpawn.length) < TARGET_PIECES && toSpawn.length < SOFT_CAP_PER_FRAME_SPAWN) {
-          p.r = Math.max(MIN_RADIUS, p.r * SHRINK_FACTOR);
           p.cd = 0.28;
           const gap = findNearestGap(p.x, p.z);
           const spd = Math.max(6.2, Math.min(12.5, Math.hypot(p.vx, p.vz)));
           const ang = gap ? Math.atan2(gap.z - p.z, gap.x - p.x) : Math.atan2(p.vz, p.vx) + 0.6;
           const col = PALETTE[(pieces.length + toSpawn.length) % PALETTE.length];
           toSpawn.push({
-            x: p.x + nx * (p.r * 1.2), z: p.z + nz * (p.r * 1.2),
-            vx: Math.cos(ang) * spd, vz: Math.sin(ang) * spd, r: p.r, color: col
+            x: p.x + nx * (PIECE_RADIUS * 1.2), z: p.z + nz * (PIECE_RADIUS * 1.2),
+            vx: Math.cos(ang) * spd, vz: Math.sin(ang) * spd, color: col
           });
-          playSplitSound(pieces.length + toSpawn.length, false);
         }
       }
     }
@@ -488,7 +482,7 @@ function animate(now) {
 
     for (let i = 0; i < toSpawn.length && pieces.length < TARGET_PIECES; i++) {
       const s = toSpawn[i];
-      spawnPiece(s.x, s.z, s.vx, s.vz, s.r, s.color, 0.28);
+      spawnPiece(s.x, s.z, s.vx, s.vz, s.color, 0.28);
     }
 
     syncInstances();
