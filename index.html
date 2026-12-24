@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
-<title>تكاثر الكورة 3D — 20 مستوى</title>
+<title>تكاثر الكورة 3D — 20 مستوى (مع فرقعة وقصاصات)</title>
 <style>
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070c14;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
   #hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;z-index:20;pointer-events:none}
@@ -45,7 +45,7 @@
 
 <div class="screen show" id="startScreen">
   <h1>تكاثر الكورة 3D</h1>
-  <p>20 مستوى بتأثيرات فيزيائية وصوتية متنوعة، كورات فقط بألوان لا حصر لها، والتكاثر والصوت عند الجدار فقط.</p>
+  <p>20 مستوى بتأثيرات فيزيائية وصوتية متنوعة، كورات فقط بألوان لا حصر لها، وفي آخر كل مستوى تفرقع الكور كلها زي البلالين مع قصاصات!</p>
   <div class="lvlPicker">
     <label for="startLevelSelect">اختر المستوى:</label>
     <select id="startLevelSelect"></select>
@@ -77,26 +77,26 @@ const PIECE_AREA = Math.PI * (PIECE_RADIUS ** 2);
 const MAX_SAFETY_PIECES = Math.ceil((ARENA_AREA / PIECE_AREA) * 2.4) + 120;
 
 const LEVEL_NAMES = [
-  'انطلاق حر',          // 1
-  'الجدران المغناطيسية', // 2
-  'تيارات دوّامة',       // 3
-  'تكاثر متسلسل',       // 4
-  'موجة أفقية',         // 5
-  'موجة رأسية',         // 6
-  'جاذبية المركز',       // 7
-  'طرد الأطراف',        // 8
-  'إعصار عكسي',         // 9
-  'ارتداد فائق',         // 10
-  'تشتت ضيق',           // 11
-  'انفجار زاوي',        // 12
-  'تذبذب متقاطع',       // 13
-  'دوّامة مزدوجة',      // 14
-  'نبض الجدران',         // 15
-  'انجراف سريع',        // 16
-  'صدى معدني',          // 17
-  'توازن نيون',         // 18
-  'عاصفة كرات',         // 19
-  'الذروة النهائية'     // 20
+  'انطلاق حر',
+  'الجدران المغناطيسية',
+  'تيارات دوّامة',
+  'تكاثر متسلسل',
+  'موجة أفقية',
+  'موجة رأسية',
+  'جاذبية المركز',
+  'طرد الأطراف',
+  'إعصار عكسي',
+  'ارتداد فائق',
+  'تشتت ضيق',
+  'انفجار زاوي',
+  'تذبذب متقاطع',
+  'دوّامة مزدوجة',
+  'نبض الجدران',
+  'انجراف سريع',
+  'صدى معدني',
+  'توازن نيون',
+  'عاصفة كرات',
+  'الذروة النهائية'
 ];
 
 const WAVE_TYPES = ['sine', 'triangle', 'square', 'sawtooth'];
@@ -217,6 +217,90 @@ const dummy = new THREE.Object3D();
 const tmpColor = new THREE.Color();
 const GOLDEN_ANGLE = 137.508;
 
+// نظام القصاصات (Confetti) ثلاثي الأبعاد
+const MAX_CONFETTI = 1600;
+const confettiGeo = new THREE.PlaneGeometry(0.46, 0.26);
+const confettiMat = new THREE.MeshBasicMaterial({ side: THREE.DoubleSide });
+const confettiMesh = new THREE.InstancedMesh(confettiGeo, confettiMat, MAX_CONFETTI);
+confettiMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+confettiMesh.count = 0;
+scene.add(confettiMesh);
+let confetti = [];
+let popTimer = 0;
+let popDelayAfterDone = 0;
+let initialCountForWin = 0;
+
+function spawnConfettiBurst(x, y, z, hexColor) {
+  const burstCount = 6;
+  for (let i = 0; i < burstCount; i++) {
+    if (confetti.length >= MAX_CONFETTI) break;
+    const ang = Math.random() * Math.PI * 2;
+    const spd = 2.5 + Math.random() * 6.5;
+    confetti.push({
+      x, y, z,
+      vx: Math.cos(ang) * spd,
+      vy: 4.5 + Math.random() * 6.5,
+      vz: Math.sin(ang) * spd,
+      rx: Math.random() * Math.PI,
+      ry: Math.random() * Math.PI,
+      rz: Math.random() * Math.PI,
+      vrx: (Math.random() - 0.5) * 14,
+      vry: (Math.random() - 0.5) * 14,
+      vrz: (Math.random() - 0.5) * 14,
+      color: i === 0 ? 0xfde047 : hexColor,
+      life: 1.5 + Math.random() * 1.1
+    });
+    const idx = confetti.length - 1;
+    tmpColor.setHex(confetti[idx].color);
+    confettiMesh.setColorAt(idx, tmpColor);
+  }
+  if (confettiMesh.instanceColor) confettiMesh.instanceColor.needsUpdate = true;
+}
+
+function updateConfetti(dt) {
+  if (confetti.length === 0) {
+    confettiMesh.count = 0;
+    return;
+  }
+  let writeIdx = 0;
+  for (let i = 0; i < confetti.length; i++) {
+    const c = confetti[i];
+    c.life -= dt;
+    if (c.life <= 0) continue;
+
+    c.vy -= 14.5 * dt;
+    c.vx *= 0.99;
+    c.vz *= 0.99;
+    c.x += c.vx * dt;
+    c.y += c.vy * dt;
+    c.z += c.vz * dt;
+    if (c.y < 0.08) {
+      c.y = 0.08;
+      c.vy *= -0.25;
+      c.vx *= 0.72;
+      c.vz *= 0.72;
+    }
+    c.rx += c.vrx * dt;
+    c.ry += c.vry * dt;
+    c.rz += c.vrz * dt;
+
+    confetti[writeIdx] = c;
+    dummy.position.set(c.x, c.y, c.z);
+    dummy.rotation.set(c.rx, c.ry, c.rz);
+    const sc = Math.min(1, c.life * 2.2);
+    dummy.scale.set(sc, sc, sc);
+    dummy.updateMatrix();
+    confettiMesh.setMatrixAt(writeIdx, dummy.matrix);
+    tmpColor.setHex(c.color);
+    confettiMesh.setColorAt(writeIdx, tmpColor);
+    writeIdx++;
+  }
+  confetti.length = writeIdx;
+  confettiMesh.count = writeIdx;
+  confettiMesh.instanceMatrix.needsUpdate = true;
+  if (confettiMesh.instanceColor) confettiMesh.instanceColor.needsUpdate = true;
+}
+
 function nextInfiniteColor(index, cfg) {
   const jitter = (Math.random() - 0.5) * 32;
   const hue = (((index * GOLDEN_ANGLE + levelIdx * 47 + jitter) % 360) + 360) % 360 / 360;
@@ -244,7 +328,9 @@ let dragStart = new THREE.Vector2();
 let dragCurr = new THREE.Vector2();
 let muted = false;
 let audioCtx = null;
+let noiseBuffer = null;
 let nextAudioTime = 0;
+let nextPopAudioTime = 0;
 let elapsedSec = 0;
 let speedScale = 1.0;
 let coverageRatio = 0;
@@ -269,9 +355,12 @@ function syncInstances() {
     dummy.rotation.set(0, 0, 0);
     dummy.updateMatrix();
     instancedMesh.setMatrixAt(i, dummy.matrix);
+    tmpColor.setHex(p.color);
+    instancedMesh.setColorAt(i, tmpColor);
   }
   instancedMesh.count = pieces.length;
   instancedMesh.instanceMatrix.needsUpdate = true;
+  if (instancedMesh.instanceColor) instancedMesh.instanceColor.needsUpdate = true;
 }
 
 function updateRealCoverage() {
@@ -326,6 +415,12 @@ function ensureAudio() {
   if (muted) return;
   if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (!noiseBuffer) {
+    const len = Math.floor(audioCtx.sampleRate * 0.25);
+    noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  }
 }
 
 function playWallSound(pieceCount) {
@@ -352,6 +447,46 @@ function playWallSound(pieceCount) {
   } catch (_) {}
 }
 
+function playBalloonPopSound(remainingCount) {
+  if (muted) return;
+  try {
+    ensureAudio();
+    const now = audioCtx.currentTime;
+    const t = Math.max(now, nextPopAudioTime);
+    nextPopAudioTime = Math.min(now + 0.22, t + 0.022);
+
+    // فرقعة هواء قصيرة (تشبه فرقعة البالونة)
+    if (noiseBuffer) {
+      const n = audioCtx.createBufferSource();
+      n.buffer = noiseBuffer;
+      const f = audioCtx.createBiquadFilter();
+      f.type = 'bandpass';
+      const baseF = 1100 + ((remainingCount * 97) % 1400);
+      f.frequency.setValueAtTime(baseF, t);
+      f.frequency.exponentialRampToValueAtTime(220, t + 0.065);
+      f.Q.value = 1.8;
+
+      const ng = audioCtx.createGain();
+      ng.gain.setValueAtTime(0.22, t);
+      ng.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+      n.connect(f); f.connect(ng); ng.connect(audioCtx.destination);
+      n.start(t); n.stop(t + 0.075);
+    }
+
+    // "بُب" نغمي سريع
+    const o = audioCtx.createOscillator();
+    const og = audioCtx.createGain();
+    o.type = 'triangle';
+    const startFreq = 420 + ((remainingCount * 53) % 520);
+    o.frequency.setValueAtTime(startFreq, t);
+    o.frequency.exponentialRampToValueAtTime(75, t + 0.055);
+    og.gain.setValueAtTime(0.14, t);
+    og.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    o.connect(og); og.connect(audioCtx.destination);
+    o.start(t); o.stop(t + 0.064);
+  } catch (_) {}
+}
+
 function spawnPiece(x, z, vx, vz, color, cd = 0.22) {
   const cfg = LEVELS[levelIdx];
   if (pieces.length >= cfg.maxSafetyPieces) return;
@@ -369,7 +504,7 @@ function spawnPiece(x, z, vx, vz, color, cd = 0.22) {
 
 function updateHud() {
   const cfg = LEVELS[levelIdx];
-  const pct = Math.min(100, Math.round(coverageRatio * 100));
+  const pct = state === 'popping' ? 100 : Math.min(100, Math.round(coverageRatio * 100));
   document.getElementById('lvlHud').textContent = `المستوى ${levelIdx + 1}/${LEVELS.length}: ${cfg.name}`;
   document.getElementById('countHud').textContent = `الكور: ${pieces.length}`;
   document.getElementById('speedHud').textContent = `السرعة: ${speedScale.toFixed(2).replace(/\.00$/, '.0')}x`;
@@ -385,8 +520,12 @@ function loadLevel(idx) {
   borderMat.color.setHex(cfg.ringColor);
   borderMat.emissive.setHex(cfg.ringColor);
   pieces = [];
+  confetti = [];
+  confettiMesh.count = 0;
+  popTimer = 0;
+  popDelayAfterDone = 0;
   rebuildInstancedMesh(Math.max(512, cfg.maxSafetyPieces + 64));
-  elapsedSec = 0; hudTimer = 0; nextAudioTime = 0; coverageRatio = 0;
+  elapsedSec = 0; hudTimer = 0; nextAudioTime = 0; nextPopAudioTime = 0; coverageRatio = 0;
   spawnPiece(0, 0, 0, 0, nextInfiniteColor(0, cfg), 0);
   updateRealCoverage();
   syncInstances();
@@ -486,6 +625,38 @@ function animate(now) {
   requestAnimationFrame(animate);
   const rawDt = Math.min(0.035, (now - lastT) / 1000);
   lastT = now;
+
+  updateConfetti(rawDt);
+
+  if (state === 'popping') {
+    popTimer += rawDt;
+    // فرقع كورة أو أكتر بالتتابع عشان يخلصوا في وقت ممتع (~2 ثانية)
+    const popInterval = 0.028;
+    const batch = Math.max(1, Math.min(6, Math.ceil(initialCountForWin / 75)));
+    while (popTimer >= popInterval && pieces.length > 0) {
+      popTimer -= popInterval;
+      for (let b = 0; b < batch && pieces.length > 0; b++) {
+        const pick = Math.floor(Math.random() * pieces.length);
+        const p = pieces.splice(pick, 1)[0];
+        spawnConfettiBurst(p.x, p.r + 0.25, p.z, p.color);
+        playBalloonPopSound(pieces.length);
+      }
+      syncInstances();
+      updateHud();
+    }
+
+    if (pieces.length === 0) {
+      popDelayAfterDone += rawDt;
+      if (popDelayAfterDone >= 0.95) {
+        state = 'win';
+        const isLast = levelIdx === LEVELS.length - 1;
+        document.getElementById('winTitle').textContent = isLast ? 'ختمت المستويات العشرين! 🎉' : `المستوى ${levelIdx + 1} مكتمل! 💥`;
+        document.getElementById('winSub').textContent = `فرقعت ${initialCountForWin} كورة مع قصاصات! | الوقت: ${formatTime(elapsedSec)}`;
+        document.getElementById('winBtn').textContent = isLast ? 'العب من الأول' : 'المستوى التالي';
+        document.getElementById('winScreen').classList.add('show');
+      }
+    }
+  }
 
   if (state === 'run') {
     const dt = rawDt * speedScale;
@@ -600,13 +771,11 @@ function animate(now) {
 
     if (coverageRatio >= 0.995) {
       updateRealCoverage();
+      initialCountForWin = pieces.length;
+      popTimer = 0;
+      popDelayAfterDone = 0;
+      state = 'popping';
       updateHud();
-      state = 'win';
-      const isLast = levelIdx === LEVELS.length - 1;
-      document.getElementById('winTitle').textContent = isLast ? 'ختمت المستويات العشرين! 🎉' : `المستوى ${levelIdx + 1} مكتمل!`;
-      document.getElementById('winSub').textContent = `التغطية الفعلية: 100% | الكور: ${pieces.length} | الوقت: ${formatTime(elapsedSec)}`;
-      document.getElementById('winBtn').textContent = isLast ? 'العب من الأول' : 'المستوى التالي';
-      document.getElementById('winScreen').classList.add('show');
     }
   }
   renderer.render(scene, camera);
