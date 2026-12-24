@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
-<title>تكاثر الدائرة 3D — تغطية حقيقية 100%</title>
+<title>تكاثر الدائرة 3D — تصادم وصوت كامل</title>
 <style>
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070c14;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
   #hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;z-index:20;pointer-events:none}
@@ -43,7 +43,7 @@
 
 <div class="screen show" id="startScreen">
   <h1>تكاثر الدائرة 3D</h1>
-  <p>العدّاد يقيس التغطية الفعلية لأرضية الدائرة، والمستوى يخلص لما الفراغات تتقفل فعلاً (كورة، مثلث، مربع، قلب).</p>
+  <p>القطع تتكاثر وتصغر لـ 3/4 بدون حد أدنى عند الخبط في الدائرة أو في بعضها، مع صوت لكل تكاثر!</p>
   <button class="primaryBtn" onclick="startGame()">ابدأ اللعب</button>
 </div>
 
@@ -72,13 +72,12 @@ const LEVELS = [
 
 const ARENA_RADIUS = 10.5;
 const INITIAL_RADIUS = 0.92;
-const SHRINK_FACTOR = 0.75;
-const MIN_RADIUS = 0.22;
+const SHRINK_FACTOR = 0.75; // تصغير لـ 3/4 بدون حد أدنى
 const MAX_PIECES = 1200;
 const TARGET_DURATION_SEC = 120;
 const PALETTE = [0x38bdf8, 0x4ade80, 0xfacc15, 0xfb7185, 0xc084fc, 0x2dd4bf, 0xf97316];
 
-// بناء نقاط اختبار داخل الدائرة لحساب التغطية الفعلية بدون فراغات وهمية
+// شبكة نقاط لحساب التغطية الفعلية لأرضية الدائرة
 const SAMPLE_POINTS = (() => {
   const pts = [];
   const step = 0.58;
@@ -181,13 +180,12 @@ function getUnitGeometry(shape){
 
 let levelIdx = 0;
 let pieces = [];
-let state = 'menu'; // menu | aim | run | paused | win
+let state = 'menu';
 let dragging = false;
 let dragStart = new THREE.Vector2();
 let dragCurr = new THREE.Vector2();
 let muted = false;
 let audioCtx = null;
-let lastPop = 0;
 let elapsedSec = 0;
 let splitCooldownGlobal = 0;
 let speedScale = 1.0;
@@ -244,24 +242,24 @@ function ensureAudio(){
   if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
   if(audioCtx.state === 'suspended') audioCtx.resume();
 }
-function playPop(n){
+
+// صوت مع كل تكاثر (سواء خبطت في الدائرة أو في بعضها)
+function playPop(n, isBallHit = false){
   if(muted) return;
-  const now = performance.now();
-  if(now - lastPop < 75) return;
-  lastPop = now;
   try{
     ensureAudio();
     const t = audioCtx.currentTime;
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
-    o.type = 'sine';
-    const f = Math.min(920, 240 + n * 0.9);
+    o.type = isBallHit ? 'triangle' : 'sine';
+    const base = isBallHit ? 310 : 230;
+    const f = Math.min(1150, base + n * 1.15);
     o.frequency.setValueAtTime(f, t);
-    o.frequency.exponentialRampToValueAtTime(f * 1.35, t + 0.05);
-    g.gain.setValueAtTime(0.06, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
+    o.frequency.exponentialRampToValueAtTime(f * 1.4, t + 0.045);
+    g.gain.setValueAtTime(0.055, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.055);
     o.connect(g); g.connect(audioCtx.destination);
-    o.start(t); o.stop(t + 0.065);
+    o.start(t); o.stop(t + 0.06);
   }catch(_){}
 }
 
@@ -272,6 +270,7 @@ function clearPieces(){
 
 function spawnPiece(x, z, vx, vz, r, cd=0.6){
   if(pieces.length >= MAX_PIECES) return;
+  const safeR = Math.max(1e-5, r);
   const cfg = LEVELS[levelIdx];
   const geo = getUnitGeometry(cfg.shape);
   const col = pieces.length === 0 ? cfg.color : PALETTE[pieces.length % PALETTE.length];
@@ -283,11 +282,11 @@ function spawnPiece(x, z, vx, vz, r, cd=0.6){
     emissiveIntensity: 0.12
   });
   const mesh = new THREE.Mesh(geo, mat);
-  mesh.scale.set(r, r, r);
-  mesh.position.set(x, Math.max(0.25, r), z);
+  mesh.scale.set(safeR, safeR, safeR);
+  mesh.position.set(x, safeR, z);
   mesh.castShadow = true;
   piecesGroup.add(mesh);
-  pieces.push({ mesh, x, z, vx, vz, r, cd, spin: (Math.random() - 0.5) * 2.2 });
+  pieces.push({ mesh, x, z, vx, vz, r: safeR, cd, spin: (Math.random() - 0.5) * 2.2 });
 }
 
 function updateHud(){
@@ -376,7 +375,7 @@ renderer.domElement.addEventListener('pointerup', () => {
   }
 });
 
-function resolveCollisions(){
+function resolveCollisions(allowSplit, toSpawn){
   for(let i = 0; i < pieces.length; i++){
     const a = pieces[i];
     for(let j = i + 1; j < pieces.length; j++){
@@ -385,7 +384,7 @@ function resolveCollisions(){
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const d2 = dx * dx + dz * dz;
-      if(d2 > 0.00001 && d2 < minDist * minDist){
+      if(d2 > 0.000001 && d2 < minDist * minDist){
         const d = Math.sqrt(d2);
         const nx = dx / d;
         const nz = dz / d;
@@ -399,6 +398,30 @@ function resolveCollisions(){
           const imp = -vn * 0.92;
           a.vx -= imp * nx; a.vz -= imp * nz;
           b.vx += imp * nx; b.vz += imp * nz;
+
+          // تكاثر عند اصطدام الكور/القطع ببعضها
+          if(allowSplit && a.cd <= 0 && b.cd <= 0 && (pieces.length + toSpawn.length) < MAX_PIECES){
+            const newRa = Math.max(1e-5, a.r * SHRINK_FACTOR);
+            const newRb = Math.max(1e-5, b.r * SHRINK_FACTOR);
+            a.r = newRa;
+            b.r = newRb;
+            a.mesh.scale.set(newRa, newRa, newRa);
+            b.mesh.scale.set(newRb, newRb, newRb);
+            a.cd = 0.9;
+            b.cd = 0.9;
+            splitCooldownGlobal = 0.14;
+
+            const spd = Math.max(5.5, Math.min(11, Math.hypot(a.vx, a.vz)));
+            const ang = Math.atan2(nz, nx) + Math.PI / 2;
+            toSpawn.push({
+              x: (a.x + b.x) * 0.5 + Math.cos(ang) * newRa,
+              z: (a.z + b.z) * 0.5 + Math.sin(ang) * newRa,
+              vx: Math.cos(ang) * spd,
+              vz: Math.sin(ang) * spd,
+              r: newRa
+            });
+            playPop(pieces.length + toSpawn.length, true);
+          }
         }
       }
     }
@@ -428,7 +451,6 @@ function animate(now){
       p.x += p.vx * dt;
       p.z += p.vz * dt;
 
-      // توجيه خفيف نحو أقرب فراغ في الدائرة عند التغطية العالية لقفل الفراغات الباقية
       if(coverageRatio > 0.55 && i % 4 === 0){
         const gap = findNearestGap(p.x, p.z);
         if(gap){
@@ -452,8 +474,9 @@ function animate(now){
           p.vx -= 2 * dot * nx;
           p.vz -= 2 * dot * nz;
 
+          // تكاثر عند اصطدام القطعة بحافة الدائرة
           if(p.cd <= 0 && allowSplit && (pieces.length + toSpawn.length) < MAX_PIECES){
-            const newR = Math.max(MIN_RADIUS, p.r * SHRINK_FACTOR);
+            const newR = Math.max(1e-5, p.r * SHRINK_FACTOR);
             p.r = newR;
             p.mesh.scale.set(newR, newR, newR);
             p.cd = 0.85;
@@ -472,13 +495,13 @@ function animate(now){
               vz: Math.sin(ang) * spd,
               r: newR
             });
-            playPop(pieces.length + toSpawn.length);
+            playPop(pieces.length + toSpawn.length, false);
           }
         }
       }
     }
 
-    resolveCollisions();
+    resolveCollisions(allowSplit, toSpawn);
 
     for(let i = 0; i < pieces.length; i++){
       const p = pieces[i];
@@ -490,7 +513,7 @@ function animate(now){
       }
       p.vx *= 0.996;
       p.vz *= 0.996;
-      p.mesh.position.set(p.x, Math.max(0.22, p.r), p.z);
+      p.mesh.position.set(p.x, p.r, p.z);
       if(cfg.shape !== 'sphere') p.mesh.rotation.y += p.spin * dt;
     }
 
