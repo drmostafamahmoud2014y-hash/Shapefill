@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
+<title>تكاثر الكرات 3D — تصادم وأشكال</title>
+<style>
+  html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090d16;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+  #hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;z-index:20;pointer-events:none}
+  .tag{background:#0f172ad9;backdrop-filter:blur(8px);color:#fff;padding:7px 14px;border-radius:999px;font-weight:800;font-size:13px;border:1px solid #ffffff2e;box-shadow:0 6px 18px #0006}
+  #progressWrap{position:fixed;top:54px;left:16px;right:16px;height:10px;border-radius:999px;background:#ffffff24;overflow:hidden;z-index:20;pointer-events:none}
+  #progressBar{height:100%;width:0%;background:linear-gradient(90deg,#22c55e,#38bdf8,#a855f7);transition:width .12s linear}
+  #hint{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);color:#e2e8f0;background:#0f172acc;padding:8px 16px;border-radius:999px;font-size:14px;font-weight:700;z-index:20;pointer-events:none;white-space:nowrap}
+  #bottomActions{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:25;display:flex;gap:10px}
+  .btn{border:0;border-radius:14px;padding:10px 18px;font-weight:900;font-size:14px;cursor:pointer;color:#fff;background:#1e293be6;border:1px solid #ffffff38;box-shadow:0 6px 16px #0008}
+  .screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#020617e6;backdrop-filter:blur(7px);color:#fff;z-index:40;text-align:center;padding:22px}
+  .screen.show{display:flex}
+  .screen h1{margin:0;font-size:32px;color:#38bdf8}
+  .screen p{margin:0;font-size:17px;color:#e2e8f0;max-width:440px;line-height:1.6}
+  .primaryBtn{border:0;border-radius:14px;padding:12px 30px;font-size:19px;font-weight:900;background:linear-gradient(180deg,#38bdf8,#0284c7);color:#082f49;cursor:pointer;box-shadow:0 6px 0 #075985}
+</style>
+</head>
+<body>
+
+<div id="hud">
+  <div class="tag" id="lvlHud">المستوى 1/7: مربع</div>
+  <div class="tag" id="countHud">الكرات: 1 / 110</div>
+  <div class="tag" id="pctHud">الامتلاء: 0%</div>
+</div>
+<div id="progressWrap"><div id="progressBar"></div></div>
+<div id="hint">اسحب الشاشة واحدف الكورة على الجدار!</div>
+
+<div id="bottomActions">
+  <button class="btn" id="muteBtn" onclick="toggleMute()">الصوت: ON</button>
+  <button class="btn" onclick="restartLevel()">إعادة المستوى</button>
+</div>
+
+<div class="screen show" id="startScreen">
+  <h1>تكاثر الكرات 3D</h1>
+  <p>احدف الكورة على الجدار، وكل ما أي كورة تخبط في الحائط تتكاثر لكورتين، والكرات بتخبط في بعضها لحد ما تملأ كل الأشكال (مربع، دائرة، مثلث، سداسي، معيّن، نجمة، قلب).</p>
+  <button class="primaryBtn" onclick="startGame()">ابدأ اللعب</button>
+</div>
+
+<div class="screen" id="winScreen">
+  <h1 id="winTitle">ممتاز!</h1>
+  <p id="winSub">ملأت الشكل بالكامل!</p>
+  <button class="primaryBtn" id="winBtn" onclick="nextLevel()">المستوى التالي</button>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.169.0/build/three.module.js"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+
+const LEVELS = [
+  { name: 'مربع',   type: 'square',   target: 110, radius: 10,   wallColor: 0x38bdf8, floorColor: 0x0f172a, bg: 0x090d16 },
+  { name: 'دائرة',  type: 'circle',   target: 130, radius: 10,   wallColor: 0x4ade80, floorColor: 0x052e16, bg: 0x061a12 },
+  { name: 'مثلث',   type: 'triangle', target: 150, radius: 11.5, wallColor: 0xfb923c, floorColor: 0x431407, bg: 0x1c0a04 },
+  { name: 'سداسي',  type: 'hex',      target: 175, radius: 10.5, wallColor: 0xc084fc, floorColor: 0x2e1065, bg: 0x120626 },
+  { name: 'معيّن',  type: 'diamond',  target: 195, radius: 11,   wallColor: 0xf43f5e, floorColor: 0x4c0519, bg: 0x1a030a },
+  { name: 'نجمة',   type: 'star',     target: 215, radius: 12.2, wallColor: 0xfacc15, floorColor: 0x422006, bg: 0x170d02 },
+  { name: 'قلب',    type: 'heart',    target: 235, radius: 11.5, wallColor: 0xfb7185, floorColor: 0x3b0718, bg: 0x160309 }
+];
+
+const BALL_RADIUS = 0.46;
+const MAX_BALLS = 260;
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(50, innerWidth / innerHeight, 0.1, 200);
+camera.position.set(0, 27, 17);
+camera.lookAt(0, 0, 0);
+
+const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+renderer.setSize(innerWidth, innerHeight);
+renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
+renderer.shadowMap.enabled = true;
+document.body.appendChild(renderer.domElement);
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.9));
+const dir = new THREE.DirectionalLight(0xffffff, 1.3);
+dir.position.set(12, 28, 16);
+dir.castShadow = true;
+scene.add(dir);
+
+const arenaGroup = new THREE.Group(); scene.add(arenaGroup);
+const ballsGroup = new THREE.Group(); scene.add(ballsGroup);
+const aimLineMat = new THREE.LineBasicMaterial({ color: 0xfef08a });
+const aimGeom = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]);
+const aimLine = new THREE.Line(aimGeom, aimLineMat);
+aimLine.visible = false;
+scene.add(aimLine);
+
+const ballGeo = new THREE.SphereGeometry(BALL_RADIUS, 16, 14);
+const COLORS = [0x38bdf8, 0x4ade80, 0xfacc15, 0xfb7185, 0xc084fc, 0x2dd4bf, 0xf97316];
+
+let levelIdx = 0;
+let walls = [];
+let balls = [];
+let state = 'menu';
+let dragging = false;
+let dragStart = new THREE.Vector2();
+let dragCurr = new THREE.Vector2();
+let muted = false;
+let audioCtx = null;
+let lastPopTime = 0;
+
+function ensureAudio(){
+  if(muted) return;
+  if(!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if(audioCtx.state === 'suspended') audioCtx.resume();
+}
+function playPop(count){
+  if(muted) return;
+  const now = performance.now();
+  if(now - lastPopTime < 55) return;
+  lastPopTime = now;
+  try{
+    ensureAudio();
+    const t = audioCtx.currentTime;
+    const o = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    o.type = 'sine';
+    const base = Math.min(920, 260 + count * 3.2);
+    o.frequency.setValueAtTime(base, t);
+    o.frequency.exponentialRampToValueAtTime(base * 1.45, t + 0.055);
+    g.gain.setValueAtTime(0.08, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+    o.connect(g); g.connect(audioCtx.destination);
+    o.start(t); o.stop(t + 0.07);
+  }catch(_){}
+}
+
+function getPolygonPoints(type, r){
+  const pts = [];
+  if(type === 'square'){
+    const s = r * 0.86;
+    pts.push([-s,-s],[s,-s],[s,s],[-s,s]);
+  } else if(type === 'diamond'){
+    pts.push([0,-r],[r,0],[0,r],[-r,0]);
+  } else if(type === 'triangle'){
+    for(let i=0;i<3;i++){
+      const a = -Math.PI/2 + i * (Math.PI*2/3);
+      pts.push([Math.cos(a)*r, Math.sin(a)*r]);
+    }
+  } else if(type === 'hex'){
+    for(let i=0;i<6;i++){
+      const a = i * (Math.PI*2/6);
+      pts.push([Math.cos(a)*r, Math.sin(a)*r]);
+    }
+  } else if(type === 'star'){
+    const spikes = 5;
+    const outer = r;
+    const inner = r * 0.48;
+    for(let i=0;i<spikes*2;i++){
+      const rad = i % 2 === 0 ? outer : inner;
+      const a = -Math.PI/2 + i * (Math.PI / spikes);
+      pts.push([Math.cos(a)*rad, Math.sin(a)*rad]);
+    }
+  } else if(type === 'heart'){
+    const steps = 36;
+    const scale = r * 0.062;
+    for(let i=0;i<steps;i++){
+      const t = (i / steps) * Math.PI * 2;
+      const x = 16 * Math.pow(Math.sin(t), 3) * scale;
+      const y = -(13 * Math.cos(t) - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t)) * scale;
+      pts.push([x, y]);
+    }
+  } else {
+    const seg = 32;
+    for(let i=0;i<seg;i++){
+      const a = i * (Math.PI*2/seg);
+      pts.push([Math.cos(a)*r, Math.sin(a)*r]);
+    }
+  }
+  return pts;
+}
+
+function buildArena(cfg){
+  while(arenaGroup.children.length) arenaGroup.remove(arenaGroup.children[0]);
+  walls = [];
+  scene.background = new THREE.Color(cfg.bg);
+
+  const pts = getPolygonPoints(cfg.type, cfg.radius);
+
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], -pts[0][1]);
+  for(let i=1;i<pts.length;i++) shape.lineTo(pts[i][0], -pts[i][1]);
+  shape.closePath();
+  const floorGeo = new THREE.ShapeGeometry(shape);
+  const floorMat = new THREE.MeshStandardMaterial({ color: cfg.floorColor, roughness: 0.75 });
+  const floor = new THREE.Mesh(floorGeo, floorMat);
+  floor.rotation.x = -Math.PI/2;
+  floor.receiveShadow = true;
+  arenaGroup.add(floor);
+
+  const wallMat = new THREE.MeshStandardMaterial({ color: cfg.wallColor, roughness: 0.25, metalness: 0.45, emissive: cfg.wallColor, emissiveIntensity: 0.18 });
+  const wallH = 1.6;
+  const wallT = 0.5;
+
+  for(let i=0;i<pts.length;i++){
+    const a = pts[i];
+    const b = pts[(i+1)%pts.length];
+    const dx = b[0] - a[0];
+    const dz = b[1] - a[1];
+    const len = Math.hypot(dx, dz);
+    let nx = -dz / len;
+    let nz = dx / len;
+    const midX = (a[0]+b[0])/2;
+    const midZ = (a[1]+b[1])/2;
+    if(nx * (-midX) + nz * (-midZ) < 0){ nx = -nx; nz = -nz; }
+
+    walls.push({ ax: a[0], az: a[1], bx: b[0], bz: b[1], nx, nz, len });
+
+    const mesh = new THREE.Mesh(new THREE.BoxGeometry(len + 0.25, wallH, wallT), wallMat);
+    mesh.position.set(midX - nx * (wallT/2), wallH/2, midZ - nz * (wallT/2));
+    mesh.rotation.y = -Math.atan2(dz, dx);
+    mesh.castShadow = true;
+    arenaGroup.add(mesh);
+  }
+}
+
+function clearBalls(){
+  while(ballsGroup.children.length) ballsGroup.remove(ballsGroup.children[0]);
+  balls = [];
+}
+
+function spawnBall(x, z, vx, vz, cd=0.18){
+  if(balls.length >= MAX_BALLS) return;
+  const color = COLORS[balls.length % COLORS.length];
+  const mat = new THREE.MeshStandardMaterial({ color, roughness: 0.22, metalness: 0.3, emissive: color, emissiveIntensity: 0.15 });
+  const mesh = new THREE.Mesh(ballGeo, mat);
+  mesh.position.set(x, BALL_RADIUS, z);
+  mesh.castShadow = true;
+  ballsGroup.add(mesh);
+  balls.push({ mesh, x, z, vx, vz, cd });
+}
+
+function updateHud(){
+  const cfg = LEVELS[levelIdx];
+  const pct = Math.min(100, Math.round((balls.length / cfg.target) * 100));
+  document.getElementById('lvlHud').textContent = `المستوى ${levelIdx + 1}/${LEVELS.length}: ${cfg.name}`;
+  document.getElementById('countHud').textContent = `الكرات: ${balls.length} / ${cfg.target}`;
+  document.getElementById('pctHud').textContent = `الامتلاء: ${pct}%`;
+  document.getElementById('progressBar').style.width = `${pct}%`;
+}
+
+function loadLevel(idx){
+  levelIdx = idx;
+  const cfg = LEVELS[idx];
+  buildArena(cfg);
+  clearBalls();
+  spawnBall(0, 0, 0, 0, 0);
+  state = 'aim';
+  aimLine.visible = false;
+  document.getElementById('hint').style.display = 'block';
+  document.getElementById('winScreen').classList.remove('show');
+  updateHud();
+}
+
+window.startGame = () => { ensureAudio(); document.getElementById('startScreen').classList.remove('show'); loadLevel(0); };
+window.restartLevel = () => loadLevel(levelIdx);
+window.nextLevel = () => loadLevel((levelIdx + 1) % LEVELS.length);
+window.toggleMute = () => { muted = !muted; document.getElementById('muteBtn').textContent = muted ? 'الصوت: OFF' : 'الصوت: ON'; };
+
+renderer.domElement.addEventListener('pointerdown', e => {
+  if(state !== 'aim') return;
+  ensureAudio();
+  dragging = true;
+  dragStart.set(e.clientX, e.clientY);
+  dragCurr.copy(dragStart);
+});
+renderer.domElement.addEventListener('pointermove', e => {
+  if(!dragging || state !== 'aim') return;
+  dragCurr.set(e.clientX, e.clientY);
+  const dx = dragCurr.x - dragStart.x;
+  const dz = dragCurr.y - dragStart.y;
+  const len = Math.hypot(dx, dz);
+  if(len > 12){
+    const reach = Math.min(7, len / 18);
+    const pos = aimGeom.attributes.position;
+    pos.setXYZ(0, 0, BALL_RADIUS + 0.1, 0);
+    pos.setXYZ(1, (dx / len) * reach, BALL_RADIUS + 0.1, (dz / len) * reach);
+    pos.needsUpdate = true;
+    aimLine.visible = true;
+  }
+});
+renderer.domElement.addEventListener('pointerup', () => {
+  if(!dragging || state !== 'aim') return;
+  dragging = false;
+  aimLine.visible = false;
+  const dx = dragCurr.x - dragStart.x;
+  const dz = dragCurr.y - dragStart.y;
+  const len = Math.hypot(dx, dz);
+  if(len > 15 && balls.length > 0){
+    const speed = 11.5;
+    balls[0].vx = (dx / len) * speed;
+    balls[0].vz = (dz / len) * speed;
+    state = 'run';
+    document.getElementById('hint').style.display = 'none';
+  }
+});
+
+function resolveBallCollisions(){
+  const minDist = BALL_RADIUS * 2;
+  const minDistSq = minDist * minDist;
+  for(let i = 0; i < balls.length; i++){
+    const a = balls[i];
+    for(let j = i + 1; j < balls.length; j++){
+      const b = balls[j];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const d2 = dx * dx + dz * dz;
+      if(d2 > 0.00001 && d2 < minDistSq){
+        const d = Math.sqrt(d2);
+        const nx = dx / d;
+        const nz = dz / d;
+        const overlap = (minDist - d) * 0.5;
+        a.x -= nx * overlap; a.z -= nz * overlap;
+        b.x += nx * overlap; b.z += nz * overlap;
+
+        const rvx = b.vx - a.vx;
+        const rvz = b.vz - a.vz;
+        const velAlongNormal = rvx * nx + rvz * nz;
+        if(velAlongNormal < 0){
+          const impulse = -velAlongNormal * 0.96;
+          a.vx -= impulse * nx; a.vz -= impulse * nz;
+          b.vx += impulse * nx; b.vz += impulse * nz;
+        }
+      }
+    }
+  }
+}
+
+let lastT = performance.now();
+function animate(now){
+  requestAnimationFrame(animate);
+  const dt = Math.min(0.035, (now - lastT) / 1000);
+  lastT = now;
+
+  if(state === 'run'){
+    const cfg = LEVELS[levelIdx];
+    const toSpawn = [];
+
+    for(let i = 0; i < balls.length; i++){
+      const b = balls[i];
+      if(b.cd > 0) b.cd -= dt;
+      b.x += b.vx * dt;
+      b.z += b.vz * dt;
+
+      for(let w = 0; w < walls.length; w++){
+        const wall = walls[w];
+        const dist = (b.x - wall.ax) * wall.nx + (b.z - wall.az) * wall.nz;
+        if(dist < BALL_RADIUS){
+          const dot = b.vx * wall.nx + b.vz * wall.nz;
+          b.x += wall.nx * (BALL_RADIUS - dist);
+          b.z += wall.nz * (BALL_RADIUS - dist);
+          if(dot < 0){
+            b.vx -= 2 * dot * wall.nx;
+            b.vz -= 2 * dot * wall.nz;
+
+            if(b.cd <= 0 && (balls.length + toSpawn.length) < MAX_BALLS){
+              b.cd = 0.25;
+              const spd = Math.hypot(b.vx, b.vz) || 10.5;
+              const ang = Math.atan2(b.vz, b.vx) + (Math.random() > 0.5 ? 0.38 : -0.38);
+              toSpawn.push({
+                x: b.x + wall.nx * 0.15,
+                z: b.z + wall.nz * 0.15,
+                vx: Math.cos(ang) * spd,
+                vz: Math.sin(ang) * spd
+              });
+              playPop(balls.length + toSpawn.length);
+            }
+          }
+        }
+      }
+    }
+
+    resolveBallCollisions();
+
+    for(let i = 0; i < balls.length; i++){
+      balls[i].mesh.position.set(balls[i].x, BALL_RADIUS, balls[i].z);
+    }
+
+    for(let i = 0; i < toSpawn.length; i++){
+      const s = toSpawn[i];
+      spawnBall(s.x, s.z, s.vx, s.vz, 0.25);
+    }
+
+    updateHud();
+
+    if(balls.length >= cfg.target){
+      state = 'win';
+      const isLast = levelIdx === LEVELS.length - 1;
+      document.getElementById('winTitle').textContent = isLast ? 'ختمت كل الأشكال! 🎉' : `ملأت ${cfg.name}!`;
+      document.getElementById('winSub').textContent = `وصلت لـ ${balls.length} كورة!`;
+      document.getElementById('winBtn').textContent = isLast ? 'العب من الأول' : 'المستوى التالي';
+      document.getElementById('winScreen').classList.add('show');
+    }
+  }
+
+  renderer.render(scene, camera);
+}
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth / innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+requestAnimationFrame(animate);
+</script>
+</body>
+</html>
