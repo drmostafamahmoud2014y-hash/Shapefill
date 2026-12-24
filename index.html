@@ -3,16 +3,17 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
-<title>تكاثر الدائرة 3D — امتلاء المساحة</title>
+<title>تكاثر الدائرة 3D — تغطية حقيقية 100%</title>
 <style>
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070c14;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
   #hud{position:fixed;top:12px;left:12px;right:12px;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;z-index:20;pointer-events:none}
   .tag{background:#0f172ad9;backdrop-filter:blur(8px);color:#fff;padding:7px 14px;border-radius:999px;font-weight:800;font-size:13px;border:1px solid #ffffff2e;box-shadow:0 6px 18px #0006}
   #progressWrap{position:fixed;top:54px;left:16px;right:16px;height:10px;border-radius:999px;background:#ffffff24;overflow:hidden;z-index:20;pointer-events:none}
   #progressBar{height:100%;width:0%;background:linear-gradient(90deg,#22c55e,#38bdf8,#fb7185);transition:width .12s linear}
-  #hint{position:fixed;bottom:76px;left:50%;transform:translateX(-50%);color:#e2e8f0;background:#0f172acc;padding:8px 16px;border-radius:999px;font-size:14px;font-weight:700;z-index:20;pointer-events:none;white-space:nowrap}
-  #bottomActions{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:25;display:flex;gap:10px}
-  .btn{border:0;border-radius:14px;padding:10px 18px;font-weight:900;font-size:14px;cursor:pointer;color:#fff;background:#1e293be6;border:1px solid #ffffff38;box-shadow:0 6px 16px #0008}
+  #hint{position:fixed;bottom:78px;left:50%;transform:translateX(-50%);color:#e2e8f0;background:#0f172acc;padding:8px 16px;border-radius:999px;font-size:14px;font-weight:700;z-index:20;pointer-events:none;white-space:nowrap}
+  #bottomActions{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);z-index:25;display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+  .btn{border:0;border-radius:14px;padding:10px 14px;font-weight:900;font-size:13px;cursor:pointer;color:#fff;background:#1e293be6;border:1px solid #ffffff38;box-shadow:0 6px 16px #0008;white-space:nowrap}
+  .btn:active{transform:scale(.96)}
   .screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#020617e6;backdrop-filter:blur(7px);color:#fff;z-index:40;text-align:center;padding:22px}
   .screen.show{display:flex}
   .screen h1{margin:0;font-size:32px;color:#4ade80}
@@ -25,25 +26,30 @@
 <div id="hud">
   <div class="tag" id="lvlHud">المستوى 1/4: كورة</div>
   <div class="tag" id="countHud">القطع: 1</div>
-  <div class="tag" id="pctHud">الامتلاء: 0%</div>
+  <div class="tag" id="speedHud">السرعة: 1.0x</div>
+  <div class="tag" id="timeHud">الوقت: 0:00</div>
+  <div class="tag" id="pctHud">التغطية: 0%</div>
 </div>
 <div id="progressWrap"><div id="progressBar"></div></div>
 <div id="hint">اسحب واحدفها على حافة الدائرة!</div>
 
 <div id="bottomActions">
+  <button class="btn" onclick="changeSpeed(-0.25)">◀ أبطأ</button>
+  <button class="btn" onclick="changeSpeed(0.25)">أسرع ▶</button>
+  <button class="btn" id="pauseBtn" onclick="togglePause()">إيقاف مؤقت</button>
   <button class="btn" id="muteBtn" onclick="toggleMute()">الصوت: ON</button>
   <button class="btn" onclick="restartLevel()">إعادة المستوى</button>
 </div>
 
 <div class="screen show" id="startScreen">
   <h1>تكاثر الدائرة 3D</h1>
-  <p>الدائرة ثابتة، والمستوى يخلص لما القطع تملى مساحة الدائرة فعلاً: كورة، مثلث، مربع، قلب.</p>
+  <p>العدّاد يقيس التغطية الفعلية لأرضية الدائرة، والمستوى يخلص لما الفراغات تتقفل فعلاً (كورة، مثلث، مربع، قلب).</p>
   <button class="primaryBtn" onclick="startGame()">ابدأ اللعب</button>
 </div>
 
 <div class="screen" id="winScreen">
   <h1 id="winTitle">ممتاز!</h1>
-  <p id="winSub">ملأت مساحة الدائرة بالكامل!</p>
+  <p id="winSub">الدائرة مغطاة بالكامل!</p>
   <button class="primaryBtn" id="winBtn" onclick="nextLevel()">المستوى التالي</button>
 </div>
 
@@ -58,19 +64,33 @@
 import * as THREE from 'three';
 
 const LEVELS = [
-  { name: 'كورة',  shape: 'sphere',   color: 0x38bdf8, areaFactor: 1.00 },
-  { name: 'مثلث',  shape: 'triangle', color: 0xfacc15, areaFactor: 0.92 },
-  { name: 'مربع',  shape: 'box',      color: 0x4ade80, areaFactor: 1.08 },
-  { name: 'قلب',   shape: 'heart',    color: 0xfb7185, areaFactor: 1.02 }
+  { name: 'كورة',  shape: 'sphere',   color: 0x38bdf8 },
+  { name: 'مثلث',  shape: 'triangle', color: 0xfacc15 },
+  { name: 'مربع',  shape: 'box',      color: 0x4ade80 },
+  { name: 'قلب',   shape: 'heart',    color: 0xfb7185 }
 ];
 
 const ARENA_RADIUS = 10.5;
-const ARENA_AREA = Math.PI * ARENA_RADIUS * ARENA_RADIUS;
-const PIECE_RADIUS = 0.56;
-// معامل تكديس الدوائر في المستوى (حوالي 0.78 من المساحة الفعلية بعد احتساب الفراغات)
-const FILL_TARGET_RATIO = 0.78;
-const MAX_PIECES = 420;
+const INITIAL_RADIUS = 0.92;
+const SHRINK_FACTOR = 0.75;
+const MIN_RADIUS = 0.22;
+const MAX_PIECES = 1200;
+const TARGET_DURATION_SEC = 120;
 const PALETTE = [0x38bdf8, 0x4ade80, 0xfacc15, 0xfb7185, 0xc084fc, 0x2dd4bf, 0xf97316];
+
+// بناء نقاط اختبار داخل الدائرة لحساب التغطية الفعلية بدون فراغات وهمية
+const SAMPLE_POINTS = (() => {
+  const pts = [];
+  const step = 0.58;
+  for(let x = -ARENA_RADIUS; x <= ARENA_RADIUS; x += step){
+    for(let z = -ARENA_RADIUS; z <= ARENA_RADIUS; z += step){
+      if(x * x + z * z <= (ARENA_RADIUS - 0.25) * (ARENA_RADIUS - 0.25)){
+        pts.push({ x, z, covered: false });
+      }
+    }
+  }
+  return pts;
+})();
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x070c14);
@@ -119,7 +139,9 @@ const aimLine = new THREE.Line(aimGeom, new THREE.LineBasicMaterial({ color: 0xf
 aimLine.visible = false;
 scene.add(aimLine);
 
-function createHeartGeometry(scale){
+let heartBaseGeo = null;
+function getHeartBaseGeo(){
+  if(heartBaseGeo) return heartBaseGeo;
   const s = new THREE.Shape();
   s.moveTo(0, 0.35);
   s.bezierCurveTo(0, 0.65, -0.55, 0.65, -0.55, 0.25);
@@ -127,51 +149,94 @@ function createHeartGeometry(scale){
   s.bezierCurveTo(0, -0.35, 0.55, -0.1, 0.55, 0.25);
   s.bezierCurveTo(0.55, 0.65, 0, 0.65, 0, 0.35);
   const g = new THREE.ExtrudeGeometry(s, {
-    depth: 0.32,
+    depth: 0.28,
     bevelEnabled: true,
-    bevelThickness: 0.08,
-    bevelSize: 0.06,
-    bevelSegments: 3
+    bevelThickness: 0.06,
+    bevelSize: 0.05,
+    bevelSegments: 2
   });
   g.center();
   g.rotateX(-Math.PI / 2);
-  g.scale(scale, scale, scale);
+  heartBaseGeo = g;
   return g;
 }
 
-function getPieceGeometry(shape){
+const geoCache = new Map();
+function getUnitGeometry(shape){
+  if(geoCache.has(shape)) return geoCache.get(shape);
+  let g;
   if(shape === 'triangle'){
-    const g = new THREE.ConeGeometry(PIECE_RADIUS * 1.15, PIECE_RADIUS * 1.4, 3);
+    g = new THREE.ConeGeometry(1.15, 1.35, 3);
     g.rotateX(Math.PI / 2);
-    return g;
+  } else if(shape === 'box'){
+    g = new THREE.BoxGeometry(1.55, 1.0, 1.55);
+  } else if(shape === 'heart'){
+    g = getHeartBaseGeo();
+  } else {
+    g = new THREE.SphereGeometry(1, 12, 10);
   }
-  if(shape === 'box'){
-    return new THREE.BoxGeometry(PIECE_RADIUS * 1.55, PIECE_RADIUS * 1.15, PIECE_RADIUS * 1.55);
-  }
-  if(shape === 'heart'){
-    return createHeartGeometry(PIECE_RADIUS * 1.15);
-  }
-  return new THREE.SphereGeometry(PIECE_RADIUS, 16, 14);
+  geoCache.set(shape, g);
+  return g;
 }
 
-let pieceGeo = getPieceGeometry('sphere');
 let levelIdx = 0;
 let pieces = [];
-let state = 'menu';
+let state = 'menu'; // menu | aim | run | paused | win
 let dragging = false;
 let dragStart = new THREE.Vector2();
 let dragCurr = new THREE.Vector2();
 let muted = false;
 let audioCtx = null;
 let lastPop = 0;
+let elapsedSec = 0;
+let splitCooldownGlobal = 0;
+let speedScale = 1.0;
+let coverageRatio = 0;
+let coverageTimer = 0;
 
-function getPieceArea(cfg){
-  return Math.PI * PIECE_RADIUS * PIECE_RADIUS * cfg.areaFactor;
+function computeCoverage(){
+  let coveredCount = 0;
+  for(let i = 0; i < SAMPLE_POINTS.length; i++){
+    const pt = SAMPLE_POINTS[i];
+    let hit = false;
+    for(let j = 0; j < pieces.length; j++){
+      const p = pieces[j];
+      const effR = p.r * 1.08;
+      const dx = pt.x - p.x;
+      const dz = pt.z - p.z;
+      if(dx * dx + dz * dz <= effR * effR){
+        hit = true;
+        break;
+      }
+    }
+    pt.covered = hit;
+    if(hit) coveredCount++;
+  }
+  return coveredCount / SAMPLE_POINTS.length;
 }
-function getFillRatio(){
-  const cfg = LEVELS[levelIdx];
-  const totalArea = pieces.length * getPieceArea(cfg);
-  return Math.min(1, totalArea / (ARENA_AREA * FILL_TARGET_RATIO));
+
+function findNearestGap(x, z){
+  let best = null;
+  let bestDistSq = Infinity;
+  for(let i = 0; i < SAMPLE_POINTS.length; i += 2){
+    const pt = SAMPLE_POINTS[i];
+    if(pt.covered) continue;
+    const dx = pt.x - x;
+    const dz = pt.z - z;
+    const d2 = dx * dx + dz * dz;
+    if(d2 < bestDistSq){
+      bestDistSq = d2;
+      best = pt;
+    }
+  }
+  return best;
+}
+
+function formatTime(sec){
+  const s = Math.floor(sec);
+  const m = Math.floor(s / 60);
+  const rem = s % 60;
+  return `${m}:${rem < 10 ? '0' : ''}${rem}`;
 }
 
 function ensureAudio(){
@@ -182,7 +247,7 @@ function ensureAudio(){
 function playPop(n){
   if(muted) return;
   const now = performance.now();
-  if(now - lastPop < 55) return;
+  if(now - lastPop < 75) return;
   lastPop = now;
   try{
     ensureAudio();
@@ -190,13 +255,13 @@ function playPop(n){
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
     o.type = 'sine';
-    const f = Math.min(920, 260 + n * 2.2);
+    const f = Math.min(920, 240 + n * 0.9);
     o.frequency.setValueAtTime(f, t);
-    o.frequency.exponentialRampToValueAtTime(f * 1.4, t + 0.055);
-    g.gain.setValueAtTime(0.075, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.065);
+    o.frequency.exponentialRampToValueAtTime(f * 1.35, t + 0.05);
+    g.gain.setValueAtTime(0.06, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.06);
     o.connect(g); g.connect(audioCtx.destination);
-    o.start(t); o.stop(t + 0.07);
+    o.start(t); o.stop(t + 0.065);
   }catch(_){}
 }
 
@@ -205,43 +270,69 @@ function clearPieces(){
   pieces = [];
 }
 
-function spawnPiece(x, z, vx, vz, cd=0.22){
+function spawnPiece(x, z, vx, vz, r, cd=0.6){
   if(pieces.length >= MAX_PIECES) return;
   const cfg = LEVELS[levelIdx];
+  const geo = getUnitGeometry(cfg.shape);
   const col = pieces.length === 0 ? cfg.color : PALETTE[pieces.length % PALETTE.length];
-  const mat = new THREE.MeshStandardMaterial({ color: col, roughness: 0.25, metalness: 0.3, emissive: col, emissiveIntensity: 0.14 });
-  const mesh = new THREE.Mesh(pieceGeo, mat);
-  mesh.position.set(x, PIECE_RADIUS, z);
+  const mat = new THREE.MeshStandardMaterial({
+    color: col,
+    roughness: 0.28,
+    metalness: 0.25,
+    emissive: col,
+    emissiveIntensity: 0.12
+  });
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.scale.set(r, r, r);
+  mesh.position.set(x, Math.max(0.25, r), z);
   mesh.castShadow = true;
   piecesGroup.add(mesh);
-  pieces.push({ mesh, x, z, vx, vz, cd, spin: (Math.random() - 0.5) * 3 });
+  pieces.push({ mesh, x, z, vx, vz, r, cd, spin: (Math.random() - 0.5) * 2.2 });
 }
 
 function updateHud(){
   const cfg = LEVELS[levelIdx];
-  const ratio = getFillRatio();
-  const pct = Math.round(ratio * 100);
+  const pct = Math.min(100, Math.round(coverageRatio * 100));
   document.getElementById('lvlHud').textContent = `المستوى ${levelIdx + 1}/${LEVELS.length}: ${cfg.name}`;
   document.getElementById('countHud').textContent = `القطع: ${pieces.length}`;
-  document.getElementById('pctHud').textContent = `الامتلاء: ${pct}%`;
+  document.getElementById('speedHud').textContent = `السرعة: ${speedScale.toFixed(2).replace(/\.00$/, '.0')}x`;
+  document.getElementById('timeHud').textContent = `الوقت: ${formatTime(elapsedSec)}`;
+  document.getElementById('pctHud').textContent = `التغطية: ${pct}%`;
   document.getElementById('progressBar').style.width = `${pct}%`;
 }
 
 function loadLevel(idx){
   levelIdx = idx;
   const cfg = LEVELS[idx];
-  pieceGeo = getPieceGeometry(cfg.shape);
   ring.material.color.setHex(cfg.color);
   ring.material.emissive.setHex(cfg.color);
   clearPieces();
-  spawnPiece(0, 0, 0, 0, 0);
+  elapsedSec = 0;
+  splitCooldownGlobal = 0;
+  coverageRatio = 0;
+  coverageTimer = 0;
+  spawnPiece(0, 0, 0, 0, INITIAL_RADIUS, 0);
   state = 'aim';
   aimLine.visible = false;
+  document.getElementById('pauseBtn').textContent = 'إيقاف مؤقت';
   document.getElementById('hint').style.display = 'block';
   document.getElementById('winScreen').classList.remove('show');
   updateHud();
 }
 
+window.changeSpeed = (delta) => {
+  speedScale = Math.max(0.4, Math.min(2.5, Number((speedScale + delta).toFixed(2))));
+  updateHud();
+};
+window.togglePause = () => {
+  if(state === 'run'){
+    state = 'paused';
+    document.getElementById('pauseBtn').textContent = 'استئناف';
+  } else if(state === 'paused'){
+    state = 'run';
+    document.getElementById('pauseBtn').textContent = 'إيقاف مؤقت';
+  }
+};
 window.startGame = () => { ensureAudio(); document.getElementById('startScreen').classList.remove('show'); loadLevel(0); };
 window.restartLevel = () => loadLevel(levelIdx);
 window.nextLevel = () => loadLevel((levelIdx + 1) % LEVELS.length);
@@ -263,8 +354,8 @@ renderer.domElement.addEventListener('pointermove', e => {
   if(len > 12){
     const reach = Math.min(7, len / 18);
     const pos = aimGeom.attributes.position;
-    pos.setXYZ(0, 0, PIECE_RADIUS + 0.1, 0);
-    pos.setXYZ(1, (dx / len) * reach, PIECE_RADIUS + 0.1, (dz / len) * reach);
+    pos.setXYZ(0, 0, INITIAL_RADIUS + 0.1, 0);
+    pos.setXYZ(1, (dx / len) * reach, INITIAL_RADIUS + 0.1, (dz / len) * reach);
     pos.needsUpdate = true;
     aimLine.visible = true;
   }
@@ -277,7 +368,7 @@ renderer.domElement.addEventListener('pointerup', () => {
   const dz = dragCurr.y - dragStart.y;
   const len = Math.hypot(dx, dz);
   if(len > 15 && pieces.length > 0){
-    const speed = 11.5;
+    const speed = 9.5;
     pieces[0].vx = (dx / len) * speed;
     pieces[0].vz = (dz / len) * speed;
     state = 'run';
@@ -286,16 +377,15 @@ renderer.domElement.addEventListener('pointerup', () => {
 });
 
 function resolveCollisions(){
-  const minDist = PIECE_RADIUS * 1.92;
-  const minDistSq = minDist * minDist;
   for(let i = 0; i < pieces.length; i++){
     const a = pieces[i];
     for(let j = i + 1; j < pieces.length; j++){
       const b = pieces[j];
+      const minDist = (a.r + b.r) * 0.94;
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const d2 = dx * dx + dz * dz;
-      if(d2 > 0.00001 && d2 < minDistSq){
+      if(d2 > 0.00001 && d2 < minDist * minDist){
         const d = Math.sqrt(d2);
         const nx = dx / d;
         const nz = dz / d;
@@ -306,7 +396,7 @@ function resolveCollisions(){
         const rvz = b.vz - a.vz;
         const vn = rvx * nx + rvz * nz;
         if(vn < 0){
-          const imp = -vn * 0.94;
+          const imp = -vn * 0.92;
           a.vx -= imp * nx; a.vz -= imp * nz;
           b.vx += imp * nx; b.vz += imp * nz;
         }
@@ -318,13 +408,19 @@ function resolveCollisions(){
 let lastT = performance.now();
 function animate(now){
   requestAnimationFrame(animate);
-  const dt = Math.min(0.035, (now - lastT) / 1000);
+  const rawDt = Math.min(0.035, (now - lastT) / 1000);
   lastT = now;
 
   if(state === 'run'){
+    const dt = rawDt * speedScale;
+    elapsedSec += rawDt;
+    if(splitCooldownGlobal > 0) splitCooldownGlobal -= dt;
+
     const cfg = LEVELS[levelIdx];
+    const desiredGrowthRate = Math.pow(1 / Math.max(0.02, coverageRatio || 0.02), 1 / Math.max(15, TARGET_DURATION_SEC - elapsedSec));
+    const allowSplit = splitCooldownGlobal <= 0 && (coverageRatio < 0.35 || desiredGrowthRate > 1.015);
+
     const toSpawn = [];
-    const maxR = ARENA_RADIUS - PIECE_RADIUS;
 
     for(let i = 0; i < pieces.length; i++){
       const p = pieces[i];
@@ -332,6 +428,19 @@ function animate(now){
       p.x += p.vx * dt;
       p.z += p.vz * dt;
 
+      // توجيه خفيف نحو أقرب فراغ في الدائرة عند التغطية العالية لقفل الفراغات الباقية
+      if(coverageRatio > 0.55 && i % 4 === 0){
+        const gap = findNearestGap(p.x, p.z);
+        if(gap){
+          const gx = gap.x - p.x;
+          const gz = gap.z - p.z;
+          const gd = Math.hypot(gx, gz) || 1;
+          p.vx += (gx / gd) * 4.5 * dt;
+          p.vz += (gz / gd) * 4.5 * dt;
+        }
+      }
+
+      const maxR = ARENA_RADIUS - p.r;
       const dist = Math.hypot(p.x, p.z);
       if(dist > maxR){
         const nx = p.x / dist;
@@ -342,15 +451,26 @@ function animate(now){
         if(dot > 0){
           p.vx -= 2 * dot * nx;
           p.vz -= 2 * dot * nz;
-          if(p.cd <= 0 && (pieces.length + toSpawn.length) < MAX_PIECES){
-            p.cd = 0.28;
-            const spd = Math.hypot(p.vx, p.vz) || 10.5;
-            const ang = Math.atan2(p.vz, p.vx) + (Math.random() > 0.5 ? 0.38 : -0.38);
+
+          if(p.cd <= 0 && allowSplit && (pieces.length + toSpawn.length) < MAX_PIECES){
+            const newR = Math.max(MIN_RADIUS, p.r * SHRINK_FACTOR);
+            p.r = newR;
+            p.mesh.scale.set(newR, newR, newR);
+            p.cd = 0.85;
+            splitCooldownGlobal = 0.14;
+
+            const gap = findNearestGap(p.x, p.z);
+            const spd = Math.max(5.5, Math.min(11, Math.hypot(p.vx, p.vz)));
+            const ang = gap
+              ? Math.atan2(gap.z - p.z, gap.x - p.x)
+              : Math.atan2(p.vz, p.vx) + (Math.random() > 0.5 ? 0.45 : -0.45);
+
             toSpawn.push({
-              x: p.x - nx * 0.2,
-              z: p.z - nz * 0.2,
+              x: p.x - nx * (newR * 1.4),
+              z: p.z - nz * (newR * 1.4),
               vx: Math.cos(ang) * spd,
-              vz: Math.sin(ang) * spd
+              vz: Math.sin(ang) * spd,
+              r: newR
             });
             playPop(pieces.length + toSpawn.length);
           }
@@ -360,30 +480,37 @@ function animate(now){
 
     resolveCollisions();
 
-    // إبقاء القطع داخل الدائرة بعد التصادم
     for(let i = 0; i < pieces.length; i++){
       const p = pieces[i];
+      const maxR = ARENA_RADIUS - p.r;
       const d = Math.hypot(p.x, p.z);
       if(d > maxR){
         p.x = (p.x / d) * maxR;
         p.z = (p.z / d) * maxR;
       }
-      p.mesh.position.set(p.x, PIECE_RADIUS, p.z);
+      p.vx *= 0.996;
+      p.vz *= 0.996;
+      p.mesh.position.set(p.x, Math.max(0.22, p.r), p.z);
       if(cfg.shape !== 'sphere') p.mesh.rotation.y += p.spin * dt;
     }
 
     for(let i = 0; i < toSpawn.length; i++){
       const s = toSpawn[i];
-      spawnPiece(s.x, s.z, s.vx, s.vz, 0.28);
+      spawnPiece(s.x, s.z, s.vx, s.vz, s.r, 0.85);
     }
 
-    updateHud();
+    coverageTimer += rawDt;
+    if(coverageTimer >= 0.25){
+      coverageTimer = 0;
+      coverageRatio = computeCoverage();
+      updateHud();
+    }
 
-    if(getFillRatio() >= 1){
+    if(coverageRatio >= 0.985){
       state = 'win';
       const isLast = levelIdx === LEVELS.length - 1;
-      document.getElementById('winTitle').textContent = isLast ? 'ختمت المستويات الأربعة! 🎉' : `ملأت الدائرة بـ ${cfg.name}!`;
-      document.getElementById('winSub').textContent = `الامتلاء 100% (${pieces.length} قطعة)`;
+      document.getElementById('winTitle').textContent = isLast ? 'ختمت المستويات الأربعة! 🎉' : `الدائرة اتملت بـ ${cfg.name}!`;
+      document.getElementById('winSub').textContent = `التغطية: ${Math.round(coverageRatio * 100)}% | الوقت: ${formatTime(elapsedSec)} | القطع: ${pieces.length}`;
       document.getElementById('winBtn').textContent = isLast ? 'العب من الأول' : 'المستوى التالي';
       document.getElementById('winScreen').classList.add('show');
     }
