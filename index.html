@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
-<title>تكاثر الكورة 3D — ألوان لا حصر لها</title>
+<title>تكاثر الكورة 3D — 20 مستوى</title>
 <style>
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070c14;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
   #hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;z-index:20;pointer-events:none}
@@ -11,20 +11,22 @@
   #progressWrap{position:fixed;top:52px;left:14px;right:14px;height:9px;border-radius:999px;background:#ffffff24;overflow:hidden;z-index:20;pointer-events:none}
   #progressBar{height:100%;width:0%;background:linear-gradient(90deg,#22c55e,#38bdf8,#fb7185);transition:width .12s linear}
   #hint{position:fixed;bottom:84px;left:50%;transform:translateX(-50%);color:#e2e8f0;background:#0f172acc;padding:7px 15px;border-radius:999px;font-size:13px;font-weight:700;z-index:20;pointer-events:none;white-space:nowrap}
-  #bottomActions{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:25;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;width:calc(100% - 16px);max-width:640px}
+  #bottomActions{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);z-index:25;display:flex;gap:6px;flex-wrap:wrap;justify-content:center;width:calc(100% - 16px);max-width:680px}
   .btn{border:0;border-radius:12px;padding:9px 11px;font-weight:900;font-size:12px;cursor:pointer;color:#fff;background:#1e293be6;border:1px solid #ffffff38;box-shadow:0 6px 16px #0008;white-space:nowrap}
   .btn:active{transform:scale(.96)}
   .screen{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;gap:14px;background:#020617e6;backdrop-filter:blur(7px);color:#fff;z-index:40;text-align:center;padding:22px}
   .screen.show{display:flex}
   .screen h1{margin:0;font-size:30px;color:#4ade80}
-  .screen p{margin:0;font-size:16px;color:#e2e8f0;max-width:460px;line-height:1.6}
+  .screen p{margin:0;font-size:15px;color:#e2e8f0;max-width:480px;line-height:1.6}
   .primaryBtn{border:0;border-radius:14px;padding:12px 30px;font-size:18px;font-weight:900;background:linear-gradient(180deg,#4ade80,#16a34a);color:#052e16;cursor:pointer;box-shadow:0 6px 0 #14532d}
+  .lvlPicker{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;font-size:13px;color:#cbd5e1}
+  .lvlPicker select{background:#0f172a;color:#fff;border:1px solid #ffffff40;border-radius:10px;padding:7px 12px;font-weight:700}
 </style>
 </head>
 <body>
 
 <div id="hud">
-  <div class="tag" id="lvlHud">المستوى 1/4: انطلاق حر</div>
+  <div class="tag" id="lvlHud">المستوى 1/20: انطلاق حر</div>
   <div class="tag" id="countHud">الكور: 1</div>
   <div class="tag" id="speedHud">السرعة: 1.0x</div>
   <div class="tag" id="timeHud">الوقت: 0:00</div>
@@ -43,7 +45,11 @@
 
 <div class="screen show" id="startScreen">
   <h1>تكاثر الكورة 3D</h1>
-  <p>كورات فقط بألوان لا حصر لها، اختلاف في الفيزياء بين المستويات، والتكاثر والصوت عند الجدار فقط.</p>
+  <p>20 مستوى بتأثيرات فيزيائية وصوتية متنوعة، كورات فقط بألوان لا حصر لها، والتكاثر والصوت عند الجدار فقط.</p>
+  <div class="lvlPicker">
+    <label for="startLevelSelect">اختر المستوى:</label>
+    <select id="startLevelSelect"></select>
+  </div>
   <button class="primaryBtn" onclick="startGame()">ابدأ اللعب</button>
 </div>
 
@@ -67,16 +73,74 @@ const ARENA_HALF_W = 11.2;
 const ARENA_HALF_D = 15.8;
 const ARENA_AREA = (ARENA_HALF_W * 2) * (ARENA_HALF_D * 2);
 const PIECE_RADIUS = 1.05;
+const PIECE_AREA = Math.PI * (PIECE_RADIUS ** 2);
+const MAX_SAFETY_PIECES = Math.ceil((ARENA_AREA / PIECE_AREA) * 2.4) + 120;
 
-const LEVELS = [
-  { name: 'انطلاق حر',          wallBoost: 1.00, swirl: 0.0,  cooldown: 0.22, spread: 0.70, pitchBase: 240, ringColor: 0x38bdf8, lightRange: [0.58, 0.72] },
-  { name: 'الجدران المغناطيسية', wallBoost: 1.12, swirl: 1.4,  cooldown: 0.19, spread: 0.95, pitchBase: 280, ringColor: 0x22d3ee, lightRange: [0.52, 0.78] },
-  { name: 'تيارات دوّامة',       wallBoost: 1.06, swirl: 3.6,  cooldown: 0.17, spread: 1.15, pitchBase: 320, ringColor: 0xf59e0b, lightRange: [0.48, 0.74] },
-  { name: 'تكاثر متسلسل',       wallBoost: 1.18, swirl: -2.8, cooldown: 0.14, spread: 1.35, pitchBase: 370, ringColor: 0xf43f5e, lightRange: [0.45, 0.70] }
-].map(lvl => {
-  const pieceArea = Math.PI * (PIECE_RADIUS ** 2);
-  const maxSafetyPieces = Math.ceil((ARENA_AREA / pieceArea) * 2.4) + 120;
-  return { ...lvl, pieceArea, coverR: PIECE_RADIUS * 0.98, maxSafetyPieces };
+const LEVEL_NAMES = [
+  'انطلاق حر',          // 1
+  'الجدران المغناطيسية', // 2
+  'تيارات دوّامة',       // 3
+  'تكاثر متسلسل',       // 4
+  'موجة أفقية',         // 5
+  'موجة رأسية',         // 6
+  'جاذبية المركز',       // 7
+  'طرد الأطراف',        // 8
+  'إعصار عكسي',         // 9
+  'ارتداد فائق',         // 10
+  'تشتت ضيق',           // 11
+  'انفجار زاوي',        // 12
+  'تذبذب متقاطع',       // 13
+  'دوّامة مزدوجة',      // 14
+  'نبض الجدران',         // 15
+  'انجراف سريع',        // 16
+  'صدى معدني',          // 17
+  'توازن نيون',         // 18
+  'عاصفة كرات',         // 19
+  'الذروة النهائية'     // 20
+];
+
+const WAVE_TYPES = ['sine', 'triangle', 'square', 'sawtooth'];
+
+const LEVELS = LEVEL_NAMES.map((name, idx) => {
+  const mode = idx % 5;
+  const swirlBase = idx === 2 ? 3.6 : idx === 3 ? -2.8 : idx === 8 ? -4.4 : idx === 13 ? 4.8 : (idx % 2 === 0 ? 1.3 : -1.3) * (idx * 0.14);
+  const waveX = (mode === 1 || mode === 4) ? (2.2 + (idx % 4) * 1.1) : 0;
+  const waveZ = (mode === 2 || mode === 4) ? (2.6 + (idx % 3) * 1.2) : 0;
+  const radialPull = idx === 6 ? 4.8 : idx === 7 ? -4.4 : (idx === 14 ? Math.sin(idx) * 3.0 : 0);
+  const wallBoost = Number((1.0 + (idx % 6) * 0.035 + (idx >= 9 ? 0.06 : 0)).toFixed(3));
+  const cooldown = Number(Math.max(0.11, 0.23 - idx * 0.0055).toFixed(3));
+  const spread = Number((0.55 + (idx % 7) * 0.14).toFixed(2));
+  const pitchBase = 210 + idx * 24;
+  const waveType = WAVE_TYPES[idx % WAVE_TYPES.length];
+  const hue = (idx * 29) % 360;
+  const ringColor = new THREE.Color().setHSL(hue / 360, 0.88, 0.58).getHex();
+  const lightMin = 0.42 + (idx % 4) * 0.04;
+  const lightMax = Math.min(0.84, lightMin + 0.22 + (idx % 3) * 0.03);
+
+  return {
+    name,
+    wallBoost,
+    swirl: swirlBase,
+    waveX,
+    waveZ,
+    radialPull,
+    cooldown,
+    spread,
+    pitchBase,
+    waveType,
+    ringColor,
+    lightRange: [lightMin, lightMax],
+    coverR: PIECE_RADIUS * 0.98,
+    maxSafetyPieces: MAX_SAFETY_PIECES
+  };
+});
+
+const pickerEl = document.getElementById('startLevelSelect');
+LEVELS.forEach((lvl, i) => {
+  const opt = document.createElement('option');
+  opt.value = i;
+  opt.textContent = `${i + 1}. ${lvl.name}`;
+  pickerEl.appendChild(opt);
 });
 
 const GRID_STEP = 0.9;
@@ -154,9 +218,9 @@ const tmpColor = new THREE.Color();
 const GOLDEN_ANGLE = 137.508;
 
 function nextInfiniteColor(index, cfg) {
-  const jitter = (Math.random() - 0.5) * 28;
-  const hue = (((index * GOLDEN_ANGLE + jitter) % 360) + 360) % 360 / 360;
-  const sat = 0.72 + Math.random() * 0.26;
+  const jitter = (Math.random() - 0.5) * 32;
+  const hue = (((index * GOLDEN_ANGLE + levelIdx * 47 + jitter) % 360) + 360) % 360 / 360;
+  const sat = 0.70 + Math.random() * 0.28;
   const [minL, maxL] = cfg.lightRange;
   const light = minL + Math.random() * (maxL - minL);
   return new THREE.Color().setHSL(hue, sat, light).getHex();
@@ -274,16 +338,17 @@ function playWallSound(pieceCount) {
     nextAudioTime = Math.min(now + 0.35, t + 0.022);
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
-    o.type = 'sine';
-    const freq = Math.min(1150, cfg.pitchBase + (pieceCount % 220) * 2.2);
+    o.type = cfg.waveType;
+    const freq = Math.min(1250, cfg.pitchBase + (pieceCount % 220) * 2.0);
     o.frequency.setValueAtTime(freq, t);
-    o.frequency.exponentialRampToValueAtTime(freq * 1.35, t + 0.045);
-    g.gain.setValueAtTime(0.05, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.052);
+    o.frequency.exponentialRampToValueAtTime(freq * 1.32, t + 0.042);
+    const vol = cfg.waveType === 'square' || cfg.waveType === 'sawtooth' ? 0.025 : 0.05;
+    g.gain.setValueAtTime(vol, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.05);
     o.connect(g);
     g.connect(audioCtx.destination);
     o.start(t);
-    o.stop(t + 0.056);
+    o.stop(t + 0.054);
   } catch (_) {}
 }
 
@@ -314,8 +379,9 @@ function updateHud() {
 }
 
 function loadLevel(idx) {
-  levelIdx = idx;
-  const cfg = LEVELS[idx];
+  levelIdx = ((idx % LEVELS.length) + LEVELS.length) % LEVELS.length;
+  pickerEl.value = String(levelIdx);
+  const cfg = LEVELS[levelIdx];
   borderMat.color.setHex(cfg.ringColor);
   borderMat.emissive.setHex(cfg.ringColor);
   pieces = [];
@@ -337,7 +403,11 @@ window.togglePause = () => {
   if (state === 'run') { state = 'paused'; document.getElementById('pauseBtn').textContent = 'استئناف'; }
   else if (state === 'paused') { state = 'run'; document.getElementById('pauseBtn').textContent = 'إيقاف مؤقت'; }
 };
-window.startGame = () => { ensureAudio(); document.getElementById('startScreen').classList.remove('show'); loadLevel(0); };
+window.startGame = () => {
+  ensureAudio();
+  document.getElementById('startScreen').classList.remove('show');
+  loadLevel(Number(pickerEl.value) || 0);
+};
 window.restartLevel = () => loadLevel(levelIdx);
 window.nextLevel = () => loadLevel((levelIdx + 1) % LEVELS.length);
 window.toggleMute = () => { muted = !muted; document.getElementById('muteBtn').textContent = muted ? 'الصوت: OFF' : 'الصوت: ON'; };
@@ -435,6 +505,20 @@ function animate(now) {
         p.vz += tz * cfg.swirl * dt;
       }
 
+      if (cfg.waveX !== 0) {
+        p.vx += Math.sin(elapsedSec * 2.4 + p.z * 0.25) * cfg.waveX * dt;
+      }
+      if (cfg.waveZ !== 0) {
+        p.vz += Math.cos(elapsedSec * 2.1 + p.x * 0.25) * cfg.waveZ * dt;
+      }
+
+      if (cfg.radialPull !== 0) {
+        const rad = Math.hypot(p.x, p.z) || 1;
+        const pulse = Math.sin(elapsedSec * 1.8) * 0.6 + 0.4;
+        p.vx -= (p.x / rad) * cfg.radialPull * pulse * dt;
+        p.vz -= (p.z / rad) * cfg.radialPull * pulse * dt;
+      }
+
       p.x += p.vx * dt; p.z += p.vz * dt;
 
       if (coverageRatio > 0.35 && uncoveredPoints.length > 0) {
@@ -476,7 +560,7 @@ function animate(now) {
           if (coverageRatio >= 0.88 && gap) {
             toSpawn.push({ x: gap.x, z: gap.z, vx: 0, vz: 0, color: col });
           } else {
-            const spd = Math.max(7.2, Math.min(14.5, Math.hypot(p.vx, p.vz)));
+            const spd = Math.max(7.2, Math.min(15.0, Math.hypot(p.vx, p.vz)));
             const baseAng = gap ? Math.atan2(gap.z - p.z, gap.x - p.x) : Math.atan2(nz, nx);
             const ang = baseAng + (Math.random() - 0.5) * cfg.spread;
             toSpawn.push({
@@ -519,7 +603,7 @@ function animate(now) {
       updateHud();
       state = 'win';
       const isLast = levelIdx === LEVELS.length - 1;
-      document.getElementById('winTitle').textContent = isLast ? 'ختمت المستويات الأربعة! 🎉' : `المستوى ${levelIdx + 1} مكتمل!`;
+      document.getElementById('winTitle').textContent = isLast ? 'ختمت المستويات العشرين! 🎉' : `المستوى ${levelIdx + 1} مكتمل!`;
       document.getElementById('winSub').textContent = `التغطية الفعلية: 100% | الكور: ${pieces.length} | الوقت: ${formatTime(elapsedSec)}`;
       document.getElementById('winBtn').textContent = isLast ? 'العب من الأول' : 'المستوى التالي';
       document.getElementById('winScreen').classList.add('show');
