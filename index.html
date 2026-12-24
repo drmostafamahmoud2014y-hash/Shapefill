@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width,initial-scale=1.0,maximum-scale=1.0,user-scalable=no" />
-<title>تكاثر المستطيل 3D — تغطية فعلية مضمونة 100%</title>
+<title>تكاثر الكورة 3D — ألوان لا حصر لها</title>
 <style>
   html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070c14;font-family:system-ui,-apple-system,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
   #hud{position:fixed;top:10px;left:10px;right:10px;display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;z-index:20;pointer-events:none}
@@ -24,14 +24,14 @@
 <body>
 
 <div id="hud">
-  <div class="tag" id="lvlHud">المستوى 1/4: كورة</div>
-  <div class="tag" id="countHud">القطع: 1</div>
+  <div class="tag" id="lvlHud">المستوى 1/4: انطلاق حر</div>
+  <div class="tag" id="countHud">الكور: 1</div>
   <div class="tag" id="speedHud">السرعة: 1.0x</div>
   <div class="tag" id="timeHud">الوقت: 0:00</div>
   <div class="tag" id="pctHud">التغطية: 0%</div>
 </div>
 <div id="progressWrap"><div id="progressBar"></div></div>
-<div id="hint">اسحب واحدفها على الجدار للتكاثر!</div>
+<div id="hint">اسحب واحدف الكورة على الجدار للتكاثر!</div>
 
 <div id="bottomActions">
   <button class="btn" onclick="changeSpeed(-0.25)">◀ أبطأ</button>
@@ -42,8 +42,8 @@
 </div>
 
 <div class="screen show" id="startScreen">
-  <h1>تكاثر المستطيل 3D</h1>
-  <p>المستوى لا ينتهي إلا بعد تغطية المستطيل بالكامل فعلياً 100%، والتكاثر والصوت عند الجدار فقط بدون تصغير.</p>
+  <h1>تكاثر الكورة 3D</h1>
+  <p>كورات فقط بألوان لا حصر لها، اختلاف في الفيزياء بين المستويات، والتكاثر والصوت عند الجدار فقط.</p>
   <button class="primaryBtn" onclick="startGame()">ابدأ اللعب</button>
 </div>
 
@@ -67,9 +67,18 @@ const ARENA_HALF_W = 11.2;
 const ARENA_HALF_D = 15.8;
 const ARENA_AREA = (ARENA_HALF_W * 2) * (ARENA_HALF_D * 2);
 const PIECE_RADIUS = 1.05;
-const PALETTE = [0x38bdf8, 0x4ade80, 0xfacc15, 0xfb7185, 0xc084fc, 0x2dd4bf, 0xf97316];
 
-// شبكة نقاط دقيقة للتحقق الفعلي من تغطية كل جزء في المستطيل
+const LEVELS = [
+  { name: 'انطلاق حر',          wallBoost: 1.00, swirl: 0.0,  cooldown: 0.22, spread: 0.70, pitchBase: 240, ringColor: 0x38bdf8, lightRange: [0.58, 0.72] },
+  { name: 'الجدران المغناطيسية', wallBoost: 1.12, swirl: 1.4,  cooldown: 0.19, spread: 0.95, pitchBase: 280, ringColor: 0x22d3ee, lightRange: [0.52, 0.78] },
+  { name: 'تيارات دوّامة',       wallBoost: 1.06, swirl: 3.6,  cooldown: 0.17, spread: 1.15, pitchBase: 320, ringColor: 0xf59e0b, lightRange: [0.48, 0.74] },
+  { name: 'تكاثر متسلسل',       wallBoost: 1.18, swirl: -2.8, cooldown: 0.14, spread: 1.35, pitchBase: 370, ringColor: 0xf43f5e, lightRange: [0.45, 0.70] }
+].map(lvl => {
+  const pieceArea = Math.PI * (PIECE_RADIUS ** 2);
+  const maxSafetyPieces = Math.ceil((ARENA_AREA / pieceArea) * 2.4) + 120;
+  return { ...lvl, pieceArea, coverR: PIECE_RADIUS * 0.98, maxSafetyPieces };
+});
+
 const GRID_STEP = 0.9;
 const SAMPLE_POINTS = (() => {
   const pts = [];
@@ -80,27 +89,6 @@ const SAMPLE_POINTS = (() => {
   }
   return pts;
 })();
-
-// مساحات الوحدة ونصف قطر التغطية البصرية الفعلي لكل شكل في XZ
-const SHAPE_META = {
-  sphere:   { unitArea: Math.PI,                                 coverR: PIECE_RADIUS * 0.98 },
-  triangle: { unitArea: (3 * Math.sqrt(3) / 4) * (1.15 ** 2),    coverR: PIECE_RADIUS * 0.85 },
-  box:      { unitArea: 1.55 ** 2,                               coverR: PIECE_RADIUS * 0.92 },
-  heart:    { unitArea: 0.96,                                    coverR: PIECE_RADIUS * 0.72 }
-};
-
-const LEVELS = [
-  { name: 'كورة',       shape: 'sphere',   color: 0x38bdf8 },
-  { name: 'مثلث',       shape: 'triangle', color: 0xfacc15 },
-  { name: 'مربع صغير', shape: 'box',      color: 0x4ade80 },
-  { name: 'قلب',        shape: 'heart',    color: 0xfb7185 }
-].map(lvl => {
-  const meta = SHAPE_META[lvl.shape];
-  const pieceArea = meta.unitArea * (PIECE_RADIUS ** 2);
-  // معامل أمان عالٍ لمنع توقف التكاثر قبل امتلاء الفراغات فعلياً
-  const maxSafetyPieces = Math.ceil((ARENA_AREA / pieceArea) * 2.4) + 120;
-  return { ...lvl, pieceArea, coverR: meta.coverR, maxSafetyPieces };
-});
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x070c14);
@@ -158,47 +146,27 @@ const aimLine = new THREE.Line(aimGeom, new THREE.LineBasicMaterial({ color: 0xf
 aimLine.visible = false;
 scene.add(aimLine);
 
-let heartBaseGeo = null;
-function getHeartBaseGeo() {
-  if (heartBaseGeo) return heartBaseGeo;
-  const s = new THREE.Shape();
-  s.moveTo(0, 0.35);
-  s.bezierCurveTo(0, 0.65, -0.55, 0.65, -0.55, 0.25);
-  s.bezierCurveTo(-0.55, -0.1, 0, -0.35, 0, -0.68);
-  s.bezierCurveTo(0, -0.35, 0.55, -0.1, 0.55, 0.25);
-  s.bezierCurveTo(0.55, 0.65, 0, 0.65, 0, 0.35);
-  const g = new THREE.ExtrudeGeometry(s, {
-    depth: 0.28, bevelEnabled: true, bevelThickness: 0.06, bevelSize: 0.05, bevelSegments: 2
-  });
-  g.center();
-  g.rotateX(-Math.PI / 2);
-  heartBaseGeo = g;
-  return g;
-}
-
-const geoCache = new Map();
-function getUnitGeometry(shape) {
-  if (geoCache.has(shape)) return geoCache.get(shape);
-  let g;
-  if (shape === 'triangle') { g = new THREE.ConeGeometry(1.15, 1.35, 3); g.rotateX(Math.PI / 2); }
-  else if (shape === 'box') { g = new THREE.BoxGeometry(1.55, 1.0, 1.55); }
-  else if (shape === 'heart') { g = getHeartBaseGeo(); }
-  else { g = new THREE.SphereGeometry(1, 10, 8); }
-  geoCache.set(shape, g);
-  return g;
-}
-
+const sphereGeo = new THREE.SphereGeometry(1, 12, 10);
 let instancedMesh = null;
 let instanceCapacity = 1024;
 const dummy = new THREE.Object3D();
 const tmpColor = new THREE.Color();
+const GOLDEN_ANGLE = 137.508;
+
+function nextInfiniteColor(index, cfg) {
+  const jitter = (Math.random() - 0.5) * 28;
+  const hue = (((index * GOLDEN_ANGLE + jitter) % 360) + 360) % 360 / 360;
+  const sat = 0.72 + Math.random() * 0.26;
+  const [minL, maxL] = cfg.lightRange;
+  const light = minL + Math.random() * (maxL - minL);
+  return new THREE.Color().setHSL(hue, sat, light).getHex();
+}
 
 function rebuildInstancedMesh(capacity) {
   if (instancedMesh) scene.remove(instancedMesh);
   instanceCapacity = Math.max(1024, capacity);
-  const cfg = LEVELS[levelIdx];
-  const mat = new THREE.MeshStandardMaterial({ roughness: 0.28, metalness: 0.22 });
-  instancedMesh = new THREE.InstancedMesh(getUnitGeometry(cfg.shape), mat, instanceCapacity);
+  const mat = new THREE.MeshStandardMaterial({ roughness: 0.26, metalness: 0.22 });
+  instancedMesh = new THREE.InstancedMesh(sphereGeo, mat, instanceCapacity);
   instancedMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   instancedMesh.count = 0;
   scene.add(instancedMesh);
@@ -234,7 +202,7 @@ function syncInstances() {
     const p = pieces[i];
     dummy.position.set(p.x, p.r, p.z);
     dummy.scale.set(p.r, p.r, p.r);
-    dummy.rotation.set(0, cfg.shape === 'sphere' ? 0 : p.rotY, 0);
+    dummy.rotation.set(0, 0, 0);
     dummy.updateMatrix();
     instancedMesh.setMatrixAt(i, dummy.matrix);
   }
@@ -300,13 +268,14 @@ function playWallSound(pieceCount) {
   if (muted) return;
   try {
     ensureAudio();
+    const cfg = LEVELS[levelIdx];
     const now = audioCtx.currentTime;
     const t = Math.max(now, nextAudioTime);
     nextAudioTime = Math.min(now + 0.35, t + 0.022);
     const o = audioCtx.createOscillator();
     const g = audioCtx.createGain();
     o.type = 'sine';
-    const freq = Math.min(1050, 240 + (pieceCount % 220) * 2.2);
+    const freq = Math.min(1150, cfg.pitchBase + (pieceCount % 220) * 2.2);
     o.frequency.setValueAtTime(freq, t);
     o.frequency.exponentialRampToValueAtTime(freq * 1.35, t + 0.045);
     g.gain.setValueAtTime(0.05, t);
@@ -325,10 +294,7 @@ function spawnPiece(x, z, vx, vz, color, cd = 0.22) {
   const clampedX = THREE.MathUtils.clamp(x, -ARENA_HALF_W + r, ARENA_HALF_W - r);
   const clampedZ = THREE.MathUtils.clamp(z, -ARENA_HALF_D + r, ARENA_HALF_D - r);
   const idx = pieces.length;
-  pieces.push({
-    x: clampedX, z: clampedZ, vx, vz,
-    r, cd, color, rotY: 0, spin: (Math.random() - 0.5) * 2.2
-  });
+  pieces.push({ x: clampedX, z: clampedZ, vx, vz, r, cd, color });
   if (instancedMesh && idx < instanceCapacity) {
     tmpColor.setHex(color);
     instancedMesh.setColorAt(idx, tmpColor);
@@ -340,7 +306,7 @@ function updateHud() {
   const cfg = LEVELS[levelIdx];
   const pct = Math.min(100, Math.round(coverageRatio * 100));
   document.getElementById('lvlHud').textContent = `المستوى ${levelIdx + 1}/${LEVELS.length}: ${cfg.name}`;
-  document.getElementById('countHud').textContent = `القطع: ${pieces.length}`;
+  document.getElementById('countHud').textContent = `الكور: ${pieces.length}`;
   document.getElementById('speedHud').textContent = `السرعة: ${speedScale.toFixed(2).replace(/\.00$/, '.0')}x`;
   document.getElementById('timeHud').textContent = `الوقت: ${formatTime(elapsedSec)}`;
   document.getElementById('pctHud').textContent = `التغطية: ${pct}%`;
@@ -350,12 +316,12 @@ function updateHud() {
 function loadLevel(idx) {
   levelIdx = idx;
   const cfg = LEVELS[idx];
-  borderMat.color.setHex(cfg.color);
-  borderMat.emissive.setHex(cfg.color);
+  borderMat.color.setHex(cfg.ringColor);
+  borderMat.emissive.setHex(cfg.ringColor);
   pieces = [];
   rebuildInstancedMesh(Math.max(512, cfg.maxSafetyPieces + 64));
   elapsedSec = 0; hudTimer = 0; nextAudioTime = 0; coverageRatio = 0;
-  spawnPiece(0, 0, 0, 0, cfg.color, 0);
+  spawnPiece(0, 0, 0, 0, nextInfiniteColor(0, cfg), 0);
   updateRealCoverage();
   syncInstances();
   state = 'aim';
@@ -397,13 +363,12 @@ renderer.domElement.addEventListener('pointerup', () => {
   dragging = false; aimLine.visible = false;
   const dx = dragCurr.x - dragStart.x, dz = dragCurr.y - dragStart.y, len = Math.hypot(dx, dz);
   if (len > 15 && pieces.length > 0) {
-    const speed = 11.5;
+    const speed = 11.5 * LEVELS[levelIdx].wallBoost;
     pieces[0].vx = (dx / len) * speed; pieces[0].vz = (dz / len) * speed;
     state = 'run'; document.getElementById('hint').style.display = 'none';
   }
 });
 
-// تصادم الكرات ببعضها للارتداد والتوزيع فقط (بدون تكاثر أو صوت)
 function resolveCollisions() {
   const cellSize = 2.6;
   const grid = new Map();
@@ -461,10 +426,17 @@ function animate(now) {
     for (let i = 0; i < pieces.length; i++) {
       const p = pieces[i];
       if (p.cd > 0) p.cd -= dt;
-      p.x += p.vx * dt; p.z += p.vz * dt;
-      p.rotY += p.spin * dt;
 
-      // توجيه ذكي نحو أقرب فجوة فارغة لتغطية المستطيل فعلياً
+      if (cfg.swirl !== 0) {
+        const rad = Math.hypot(p.x, p.z) || 1;
+        const tx = -p.z / rad;
+        const tz = p.x / rad;
+        p.vx += tx * cfg.swirl * dt;
+        p.vz += tz * cfg.swirl * dt;
+      }
+
+      p.x += p.vx * dt; p.z += p.vz * dt;
+
       if (coverageRatio > 0.35 && uncoveredPoints.length > 0) {
         const gap = findNearestGap(p.x, p.z);
         if (gap) {
@@ -491,24 +463,22 @@ function animate(now) {
         nx /= len; nz /= len;
         const dot = p.vx * nx + p.vz * nz;
         if (dot < 0) {
-          p.vx -= 2 * dot * nx;
-          p.vz -= 2 * dot * nz;
+          p.vx = (p.vx - 2 * dot * nx) * cfg.wallBoost;
+          p.vz = (p.vz - 2 * dot * nz) * cfg.wallBoost;
         }
         playWallSound(pieces.length + toSpawn.length);
 
-        // التكاثر عند الجدار فقط
         if (p.cd <= 0 && (pieces.length + toSpawn.length) < cfg.maxSafetyPieces && toSpawn.length < 40) {
-          p.cd = 0.2;
+          p.cd = cfg.cooldown;
           const gap = findNearestGap(p.x, p.z);
-          const col = PALETTE[(pieces.length + toSpawn.length) % PALETTE.length];
+          const col = nextInfiniteColor(pieces.length + toSpawn.length, cfg);
 
-          // قرب النهاية (فوق 88%): ضع القطعة الجديدة مباشرة لسد الفجوة المتبقية
           if (coverageRatio >= 0.88 && gap) {
             toSpawn.push({ x: gap.x, z: gap.z, vx: 0, vz: 0, color: col });
           } else {
-            const spd = Math.max(7.2, Math.min(13.5, Math.hypot(p.vx, p.vz)));
+            const spd = Math.max(7.2, Math.min(14.5, Math.hypot(p.vx, p.vz)));
             const baseAng = gap ? Math.atan2(gap.z - p.z, gap.x - p.x) : Math.atan2(nz, nx);
-            const ang = baseAng + (Math.random() - 0.5) * 0.7;
+            const ang = baseAng + (Math.random() - 0.5) * cfg.spread;
             toSpawn.push({
               x: p.x + nx * (PIECE_RADIUS * 1.25),
               z: p.z + nz * (PIECE_RADIUS * 1.25),
@@ -532,7 +502,7 @@ function animate(now) {
 
     for (let i = 0; i < toSpawn.length && pieces.length < cfg.maxSafetyPieces; i++) {
       const s = toSpawn[i];
-      spawnPiece(s.x, s.z, s.vx, s.vz, s.color, 0.22);
+      spawnPiece(s.x, s.z, s.vx, s.vz, s.color, cfg.cooldown);
     }
 
     syncInstances();
@@ -544,14 +514,13 @@ function animate(now) {
       updateHud();
     }
 
-    // الفوز لا يتحقق إلا بعد تغطية المستطيل بالكامل فعلياً
     if (coverageRatio >= 0.995) {
       updateRealCoverage();
       updateHud();
       state = 'win';
       const isLast = levelIdx === LEVELS.length - 1;
-      document.getElementById('winTitle').textContent = isLast ? 'ختمت المستويات الأربعة! 🎉' : `المستطيل اتغطى بالكامل بـ ${cfg.name}!`;
-      document.getElementById('winSub').textContent = `التغطية الفعلية: 100% | القطع: ${pieces.length} | الوقت: ${formatTime(elapsedSec)}`;
+      document.getElementById('winTitle').textContent = isLast ? 'ختمت المستويات الأربعة! 🎉' : `المستوى ${levelIdx + 1} مكتمل!`;
+      document.getElementById('winSub').textContent = `التغطية الفعلية: 100% | الكور: ${pieces.length} | الوقت: ${formatTime(elapsedSec)}`;
       document.getElementById('winBtn').textContent = isLast ? 'العب من الأول' : 'المستوى التالي';
       document.getElementById('winScreen').classList.add('show');
     }
