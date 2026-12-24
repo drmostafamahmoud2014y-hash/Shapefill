@@ -25,10 +25,10 @@
 
 <div id="hud">
   <div class="tag" id="lvlHud">المستوى 1/4: كورة</div>
-  <div class="tag" id="countHud">القطع: 1</div>
+  <div class="tag" id="countHud">القطع: 1 / 8000</div>
   <div class="tag" id="speedHud">السرعة: 1.0x</div>
   <div class="tag" id="timeHud">الوقت: 0:00</div>
-  <div class="tag" id="pctHud">التغطية: 0%</div>
+  <div class="tag" id="pctHud">التقدم: 0%</div>
 </div>
 <div id="progressWrap"><div id="progressBar"></div></div>
 <div id="hint">اسحب واحدفها داخل المستطيل!</div>
@@ -43,13 +43,13 @@
 
 <div class="screen show" id="startScreen">
   <h1>تكاثر المستطيل 3D</h1>
-  <p>مستطيل بعرض الشاشة يملأ الفراغ بالكامل، انقسام عند تصادم الكرات ببعضها أو بالجدار، وصوت متطابق مع كل انقسام.</p>
+  <p>ينتهي المستوى عند وصول عدد القطع إلى 8000، مع انقسام عند التصادم بالقطع أو الجدار وصوت متطابق.</p>
   <button class="primaryBtn" onclick="startGame()">ابدأ اللعب</button>
 </div>
 
 <div class="screen" id="winScreen">
   <h1 id="winTitle">ممتاز!</h1>
-  <p id="winSub">المستطيل مغطى بالكامل!</p>
+  <p id="winSub">وصلت إلى 8000 قطعة!</p>
   <button class="primaryBtn" id="winBtn" onclick="nextLevel()">المستوى التالي</button>
 </div>
 
@@ -70,18 +70,18 @@ const LEVELS = [
   { name: 'قلب',   shape: 'heart',    color: 0xfb7185 }
 ];
 
-// أبعاد المستطيل (نصف العرض والعمق) ليتناسب مع عرض الشاشة وارتفاع الجزء الفاضي
 const ARENA_HALF_W = 11.2;
 const ARENA_HALF_D = 15.8;
 const INITIAL_RADIUS = 1.05;
 const SHRINK_FACTOR = 0.78;
-const MIN_RADIUS = 0.44;
-const SOFT_CAP_PER_FRAME_SPAWN = 120;
+const MIN_RADIUS = 0.28;
+const TARGET_PIECES = 8000;
+const SOFT_CAP_PER_FRAME_SPAWN = 220;
 const PALETTE = [0x38bdf8, 0x4ade80, 0xfacc15, 0xfb7185, 0xc084fc, 0x2dd4bf, 0xf97316];
 
 const SAMPLE_POINTS = (() => {
   const pts = [];
-  const step = 0.75;
+  const step = 0.85;
   for (let x = -ARENA_HALF_W + 0.4; x <= ARENA_HALF_W - 0.4; x += step) {
     for (let z = -ARENA_HALF_D + 0.4; z <= ARENA_HALF_D - 0.4; z += step) {
       pts.push({ x, z, covered: false });
@@ -118,7 +118,6 @@ const dir = new THREE.DirectionalLight(0xffffff, 1.35);
 dir.position.set(10, 34, 12);
 scene.add(dir);
 
-// أرضية وإطار مستطيل بعرض الشاشة
 const floor = new THREE.Mesh(
   new THREE.BoxGeometry(ARENA_HALF_W * 2, 0.8, ARENA_HALF_D * 2),
   new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.78 })
@@ -178,13 +177,13 @@ function getUnitGeometry(shape) {
 }
 
 let instancedMesh = null;
-let instanceCapacity = 256;
+let instanceCapacity = 1024;
 const dummy = new THREE.Object3D();
 const tmpColor = new THREE.Color();
 
 function rebuildInstancedMesh(capacity) {
   if (instancedMesh) scene.remove(instancedMesh);
-  instanceCapacity = Math.max(256, capacity);
+  instanceCapacity = Math.max(1024, capacity);
   const cfg = LEVELS[levelIdx];
   const mat = new THREE.MeshStandardMaterial({ roughness: 0.28, metalness: 0.22 });
   instancedMesh = new THREE.InstancedMesh(getUnitGeometry(cfg.shape), mat, instanceCapacity);
@@ -204,13 +203,12 @@ let audioCtx = null;
 let nextAudioTime = 0;
 let elapsedSec = 0;
 let speedScale = 1.0;
-let coverageRatio = 0;
 let coverageTimer = 0;
 
 function syncInstances() {
   if (!instancedMesh) return;
   if (pieces.length > instanceCapacity) {
-    rebuildInstancedMesh(instanceCapacity * 2);
+    rebuildInstancedMesh(Math.max(instanceCapacity * 2, TARGET_PIECES + 256));
     for (let i = 0; i < pieces.length; i++) {
       tmpColor.setHex(pieces[i].color);
       instancedMesh.setColorAt(i, tmpColor);
@@ -230,34 +228,10 @@ function syncInstances() {
   instancedMesh.instanceMatrix.needsUpdate = true;
 }
 
-function computeRealCoverage() {
-  if (pieces.length === 0) return 0;
-  let coveredCount = 0;
-  const stride = pieces.length > 3200 ? Math.ceil(pieces.length / 3200) : 1;
-  for (let i = 0; i < SAMPLE_POINTS.length; i++) {
-    const pt = SAMPLE_POINTS[i];
-    let hit = false;
-    for (let j = 0; j < pieces.length; j += stride) {
-      const p = pieces[j];
-      const rad = p.r * 1.08;
-      const dx = pt.x - p.x;
-      const dz = pt.z - p.z;
-      if (dx * dx + dz * dz <= rad * rad) {
-        hit = true;
-        break;
-      }
-    }
-    pt.covered = hit;
-    if (hit) coveredCount++;
-  }
-  return coveredCount / SAMPLE_POINTS.length;
-}
-
 function findNearestGap(x, z) {
   let best = null, bestDistSq = Infinity;
-  for (let i = 0; i < SAMPLE_POINTS.length; i++) {
+  for (let i = 0; i < SAMPLE_POINTS.length; i += 4) {
     const pt = SAMPLE_POINTS[i];
-    if (pt.covered) continue;
     const d2 = (pt.x - x) ** 2 + (pt.z - z) ** 2;
     if (d2 < bestDistSq) { bestDistSq = d2; best = pt; }
   }
@@ -275,14 +249,13 @@ function ensureAudio() {
   if (audioCtx.state === 'suspended') audioCtx.resume();
 }
 
-// صوت متطابق مع كل انقسام فعلي عبر جدولة متتابعة قصيرة بدون إسقاط
 function playSplitSound(pieceCount, isBallSplit = false) {
   if (muted) return;
   try {
     ensureAudio();
     const now = audioCtx.currentTime;
     const t = Math.max(now, nextAudioTime);
-    const step = 0.022;
+    const step = 0.018;
     nextAudioTime = Math.min(now + 0.35, t + step);
 
     const o = audioCtx.createOscillator();
@@ -291,17 +264,18 @@ function playSplitSound(pieceCount, isBallSplit = false) {
     const base = isBallSplit ? 300 : 240;
     const freq = Math.min(1100, base + (pieceCount % 260) * 1.9);
     o.frequency.setValueAtTime(freq, t);
-    o.frequency.exponentialRampToValueAtTime(freq * 1.35, t + 0.042);
-    g.gain.setValueAtTime(0.055, t);
-    g.gain.exponentialRampToValueAtTime(0.001, t + 0.052);
+    o.frequency.exponentialRampToValueAtTime(freq * 1.35, t + 0.04);
+    g.gain.setValueAtTime(0.05, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.048);
     o.connect(g);
     g.connect(audioCtx.destination);
     o.start(t);
-    o.stop(t + 0.056);
+    o.stop(t + 0.052);
   } catch (_) {}
 }
 
-function spawnPiece(x, z, vx, vz, r, color, cd = 0.28) {
+function spawnPiece(x, z, vx, vz, r, color, cd = 0.25) {
+  if (pieces.length >= TARGET_PIECES) return;
   const safeR = Math.max(MIN_RADIUS, r);
   const clampedX = THREE.MathUtils.clamp(x, -ARENA_HALF_W + safeR, ARENA_HALF_W - safeR);
   const clampedZ = THREE.MathUtils.clamp(z, -ARENA_HALF_D + safeR, ARENA_HALF_D - safeR);
@@ -319,12 +293,13 @@ function spawnPiece(x, z, vx, vz, r, color, cd = 0.28) {
 
 function updateHud() {
   const cfg = LEVELS[levelIdx];
-  const pct = Math.min(100, Math.round(coverageRatio * 100));
+  const ratio = Math.min(1, pieces.length / TARGET_PIECES);
+  const pct = Math.min(100, Math.round(ratio * 100));
   document.getElementById('lvlHud').textContent = `المستوى ${levelIdx + 1}/${LEVELS.length}: ${cfg.name}`;
-  document.getElementById('countHud').textContent = `القطع: ${pieces.length}`;
+  document.getElementById('countHud').textContent = `القطع: ${pieces.length} / ${TARGET_PIECES}`;
   document.getElementById('speedHud').textContent = `السرعة: ${speedScale.toFixed(2).replace(/\.00$/, '.0')}x`;
   document.getElementById('timeHud').textContent = `الوقت: ${formatTime(elapsedSec)}`;
-  document.getElementById('pctHud').textContent = `التغطية: ${pct}%`;
+  document.getElementById('pctHud').textContent = `التقدم: ${pct}%`;
   document.getElementById('progressBar').style.width = `${pct}%`;
 }
 
@@ -334,8 +309,8 @@ function loadLevel(idx) {
   borderMat.color.setHex(cfg.color);
   borderMat.emissive.setHex(cfg.color);
   pieces = [];
-  rebuildInstancedMesh(512);
-  elapsedSec = 0; coverageRatio = 0; coverageTimer = 0; nextAudioTime = 0;
+  rebuildInstancedMesh(2048);
+  elapsedSec = 0; coverageTimer = 0; nextAudioTime = 0;
   spawnPiece(0, 0, 0, 0, INITIAL_RADIUS, cfg.color, 0);
   syncInstances();
   state = 'aim';
@@ -393,7 +368,9 @@ function resolveCollisions(toSpawn) {
     if (!bucket) { bucket = []; grid.set(key, bucket); }
     bucket.push(i);
   }
-  for (let i = 0; i < pieces.length; i++) {
+  let checks = 0;
+  const maxChecks = 90000;
+  for (let i = 0; i < pieces.length && checks < maxChecks; i++) {
     const a = pieces[i];
     const cx = Math.floor(a.x / cellSize), cz = Math.floor(a.z / cellSize);
     for (let ox = -1; ox <= 1; ox++) {
@@ -403,6 +380,7 @@ function resolveCollisions(toSpawn) {
         for (let k = 0; k < bucket.length; k++) {
           const j = bucket[k];
           if (j <= i) continue;
+          checks++;
           const b = pieces[j];
           const minDist = (a.r + b.r) * 0.96;
           const dx = b.x - a.x, dz = b.z - a.z, d2 = dx * dx + dz * dz;
@@ -417,11 +395,10 @@ function resolveCollisions(toSpawn) {
               a.vx -= imp * nx; a.vz -= imp * nz;
               b.vx += imp * nx; b.vz += imp * nz;
 
-              // انقسام الكرات عند ضرب بعضها حتى لو لم تضرب الجدار
-              if (a.cd <= 0 && b.cd <= 0 && toSpawn.length < SOFT_CAP_PER_FRAME_SPAWN) {
+              if (a.cd <= 0 && b.cd <= 0 && (pieces.length + toSpawn.length) < TARGET_PIECES && toSpawn.length < SOFT_CAP_PER_FRAME_SPAWN) {
                 a.r = Math.max(MIN_RADIUS, a.r * SHRINK_FACTOR);
                 b.r = Math.max(MIN_RADIUS, b.r * SHRINK_FACTOR);
-                a.cd = 0.28; b.cd = 0.28;
+                a.cd = 0.25; b.cd = 0.25;
                 const spd = Math.max(6.2, Math.min(12.5, Math.hypot(a.vx, a.vz)));
                 const ang = Math.atan2(nz, nx) + (Math.random() > 0.5 ? 1.2 : -1.2);
                 const col = PALETTE[(pieces.length + toSpawn.length) % PALETTE.length];
@@ -458,13 +435,12 @@ function animate(now) {
       p.x += p.vx * dt; p.z += p.vz * dt;
       p.rotY += p.spin * dt;
 
-      // توجيه نحو الفجوات الحقيقية لملء المستطيل فعلياً
-      if (coverageRatio > 0.35 && i % 3 === 0) {
+      if (i % 6 === 0) {
         const gap = findNearestGap(p.x, p.z);
         if (gap) {
           const gd = Math.hypot(gap.x - p.x, gap.z - p.z) || 1;
-          p.vx += ((gap.x - p.x) / gd) * 6.5 * dt;
-          p.vz += ((gap.z - p.z) / gd) * 6.5 * dt;
+          p.vx += ((gap.x - p.x) / gd) * 4.5 * dt;
+          p.vz += ((gap.z - p.z) / gd) * 4.5 * dt;
         }
       }
 
@@ -485,9 +461,9 @@ function animate(now) {
           p.vx -= 2 * dot * nx;
           p.vz -= 2 * dot * nz;
         }
-        if (p.cd <= 0 && toSpawn.length < SOFT_CAP_PER_FRAME_SPAWN) {
+        if (p.cd <= 0 && (pieces.length + toSpawn.length) < TARGET_PIECES && toSpawn.length < SOFT_CAP_PER_FRAME_SPAWN) {
           p.r = Math.max(MIN_RADIUS, p.r * SHRINK_FACTOR);
-          p.cd = 0.32;
+          p.cd = 0.28;
           const gap = findNearestGap(p.x, p.z);
           const spd = Math.max(6.2, Math.min(12.5, Math.hypot(p.vx, p.vz)));
           const ang = gap ? Math.atan2(gap.z - p.z, gap.x - p.x) : Math.atan2(p.vz, p.vx) + 0.6;
@@ -510,42 +486,25 @@ function animate(now) {
       p.vx *= 0.995; p.vz *= 0.995;
     }
 
-    for (let i = 0; i < toSpawn.length; i++) {
+    for (let i = 0; i < toSpawn.length && pieces.length < TARGET_PIECES; i++) {
       const s = toSpawn[i];
-      spawnPiece(s.x, s.z, s.vx, s.vz, s.r, s.color, 0.32);
+      spawnPiece(s.x, s.z, s.vx, s.vz, s.r, s.color, 0.28);
     }
 
     syncInstances();
 
     coverageTimer += rawDt;
-    if (coverageTimer >= 0.2) {
+    if (coverageTimer >= 0.15) {
       coverageTimer = 0;
-      coverageRatio = computeRealCoverage();
-
-      // إغلاق الفجوات المتبقية فعلياً بعد تجاوز 85% لضمان امتلاء المستطيل
-      if (coverageRatio >= 0.85 && coverageRatio < 0.985) {
-        let added = 0;
-        for (let i = 0; i < SAMPLE_POINTS.length && added < 32; i++) {
-          const pt = SAMPLE_POINTS[i];
-          if (!pt.covered) {
-            const col = PALETTE[(pieces.length + added) % PALETTE.length];
-            spawnPiece(pt.x, pt.z, 0, 0, MIN_RADIUS * 1.05, col, 999);
-            added++;
-          }
-        }
-        if (added > 0) {
-          syncInstances();
-          coverageRatio = computeRealCoverage();
-        }
-      }
       updateHud();
     }
 
-    if (coverageRatio >= 0.985) {
+    if (pieces.length >= TARGET_PIECES) {
+      updateHud();
       state = 'win';
       const isLast = levelIdx === LEVELS.length - 1;
-      document.getElementById('winTitle').textContent = isLast ? 'ختمت المستويات الأربعة! 🎉' : `المستطيل اتملأ بـ ${cfg.name}!`;
-      document.getElementById('winSub').textContent = `التغطية الفعلية: ${Math.round(coverageRatio * 100)}% | الوقت: ${formatTime(elapsedSec)} | القطع: ${pieces.length}`;
+      document.getElementById('winTitle').textContent = isLast ? 'ختمت المستويات الأربعة! 🎉' : `وصلت لـ ${TARGET_PIECES} قطعة في ${cfg.name}!`;
+      document.getElementById('winSub').textContent = `القطع: ${pieces.length} / ${TARGET_PIECES} | الوقت: ${formatTime(elapsedSec)}`;
       document.getElementById('winBtn').textContent = isLast ? 'العب من الأول' : 'المستوى التالي';
       document.getElementById('winScreen').classList.add('show');
     }
